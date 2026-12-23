@@ -5,7 +5,7 @@
 	(CameraLockGuiClient) and the controller (CameraLockController).
 
 	A lobby member is either another player (always listed, even while loading or defeated)
-	or a tagged dummy model when Config.IncludeTaggedTargets is true. A member is "ready"
+	or a tagged model when Config.IncludeTaggedTargets is true. A member is "ready"
 	when it can currently be locked: alive, with a Humanoid and root part, and (for players)
 	not a teammate.
 ]]
