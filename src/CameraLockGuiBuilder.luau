@@ -232,10 +232,45 @@ function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
 	addCorner(keybindButton, UDim.new(0, 7))
 	addStroke(keybindButton, Color3.fromRGB(96, 108, 132), 1, 0.25, Enum.ApplyStrokeMode.Contextual)
 
+	-- Avoid-teammates toggle row ---------------------------------------------
+	local teamRow = create("Frame", panel, "TeamRow")
+	teamRow.AnchorPoint = Vector2.new(0, 0)
+	teamRow.Position = UDim2.new(0, 0, 0, 0)
+	teamRow.Size = UDim2.new(1, 0, 0, 30)
+	teamRow.AutomaticSize = Enum.AutomaticSize.None
+	teamRow.BackgroundTransparency = 1
+	teamRow.BorderSizePixel = 0
+	teamRow.ClipsDescendants = false
+	teamRow.Visible = true
+	teamRow.ZIndex = 1
+	teamRow.LayoutOrder = 4
+	teamRow.Active = false
+	teamRow.Style = Enum.FrameStyle.Custom
+
+	local teamCaption = makeLabel(teamRow, "TeamCaption", "Avoid teammates")
+	teamCaption.Size = UDim2.new(1, -100, 1, 0)
+	teamCaption.LayoutOrder = 0
+	teamCaption.TextSize = 13
+	teamCaption.TextColor3 = Color3.fromRGB(220, 226, 235)
+	teamCaption.TextXAlignment = Enum.TextXAlignment.Left
+	teamCaption.TextYAlignment = Enum.TextYAlignment.Center
+
+	local teamToggleButton = makeButton(teamRow, "TeamToggleButton", "ON")
+	teamToggleButton.AnchorPoint = Vector2.new(1, 0.5)
+	teamToggleButton.Position = UDim2.new(1, 0, 0.5, 0)
+	teamToggleButton.Size = UDim2.new(0, 96, 0, 28)
+	teamToggleButton.LayoutOrder = 0
+	teamToggleButton.BackgroundColor3 = Color3.fromRGB(255, 190, 80)
+	teamToggleButton.Font = Enum.Font.GothamBold
+	teamToggleButton.TextSize = 13
+	teamToggleButton.TextColor3 = Color3.fromRGB(20, 22, 26)
+	addCorner(teamToggleButton, UDim.new(0, 7))
+	addStroke(teamToggleButton, Color3.fromRGB(96, 108, 132), 1, 0.25, Enum.ApplyStrokeMode.Contextual)
+
 	-- Status -----------------------------------------------------------------
 	local statusLabel = makeLabel(panel, "StatusLabel", "Not injected. Press Inject Script.")
 	statusLabel.Size = UDim2.new(1, 0, 0, 16)
-	statusLabel.LayoutOrder = 4
+	statusLabel.LayoutOrder = 5
 	statusLabel.TextSize = 12
 	statusLabel.TextColor3 = Color3.fromRGB(145, 156, 173)
 	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -254,7 +289,7 @@ function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
 	lobbySection.ClipsDescendants = false
 	lobbySection.Visible = true
 	lobbySection.ZIndex = 1
-	lobbySection.LayoutOrder = 5
+	lobbySection.LayoutOrder = 6
 	lobbySection.Active = false
 	lobbySection.Style = Enum.FrameStyle.Custom
 	addCorner(lobbySection, UDim.new(0, 8))
@@ -325,6 +360,7 @@ function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
 	gui:SetAttribute("Locked", false)
 	gui:SetAttribute("CapturingKey", false)
 	gui:SetAttribute("ToggleKey", "Q")
+	gui:SetAttribute("ExcludeTeammates", true)
 	gui:SetAttribute("TargetName", "")
 	gui:SetAttribute("TargetDistance", 0)
 	gui:SetAttribute("Notice", "")
