@@ -34,7 +34,7 @@ local CameraLockConfig: CameraLockConfig = table.freeze({
 	-- Target selection -------------------------------------------------------
 	TargetTag = "CameraLockTarget", -- CollectionService tag for player-like NPC targets (optional)
 	IncludeTaggedTargets = true,    -- also treat tagged NPC models as targets next to real players
-	ExcludeTeammates = true,        -- skip players on the same Team (only when both have one)
+	ExcludeTeammates = true,        -- start state of the panel's "Avoid teammates" toggle
 	NoticeDuration = 3,             -- seconds a status notice stays before it clears
 
 	-- Input ------------------------------------------------------------------
