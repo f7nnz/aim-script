@@ -99,7 +99,8 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
    `CameraLockTargetRequest`.
 3. Put `CameraLockController` into `StarterPlayer.StarterPlayerScripts` as a LocalScript.
 4. Build the UI: run `require(game.ReplicatedStorage.CameraLockGuiBuilder).build(game.StarterGui)`
-   in the Studio command bar (Edit mode). This creates `StarterGui.CameraLockGui`.
+   in the Studio command bar (Edit mode). This creates `StarterGui.CameraLockGui` (and
+   replaces an earlier copy if you run it again).
 5. Add a LocalScript named `CameraLockGuiClient` as a child of `CameraLockGui` and paste
    `CameraLockGuiClient.luau` into it.
 6. Press Play and click **Inject Script**.
@@ -130,8 +131,9 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   walking stays stable.
 - Not verified with a real second player, teams in a live server, gamepad hardware,
   touch drag, phone layout, or legacy `Motor6D` avatars. Verified in solo Studio Play:
-  build, auto-inject, closest lock, manual list pick, exact head aim, body pitch,
-  walking, walls, drag, collapse/expand, release/restore, and reloading (old panel
-  replaced, one toggle binding). The loader was verified in Studio Edit with a local
-  file shim in place of `game:HttpGet`: its assembled bundle matched the Play-tested
-  bundle. Fetching from GitHub and running through a real executor were not tested.
+  build, auto-inject, closest lock (re-checked every 0.1 s), manual list pick, exact
+  head aim, body pitch, walking, walls, drag, collapse/expand, release/restore, and
+  reloading (old panel replaced, one toggle binding). The loader was verified in Studio
+  Edit with a local file shim in place of `game:HttpGet`: it assembled the final sources
+  into a bundle that compiled, and those same sources passed the solo Studio Play checks.
+  Fetching from GitHub and running through a real executor were not tested.
