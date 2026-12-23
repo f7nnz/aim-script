@@ -1,0 +1,59 @@
+--!strict
+--[[
+	CameraLockConfig (ModuleScript) - ReplicatedStorage.CameraLockConfig
+	All tunable settings for the lock-on camera. Shared by the GUI and the controller.
+]]
+
+export type CameraLockConfig = {
+	-- Target selection
+	TargetTag: string,
+	IncludeTaggedTargets: boolean,
+	ExcludeTeammates: boolean,
+	NoticeDuration: number,
+
+	-- Input
+	DefaultToggleKey: Enum.KeyCode,
+	GamepadToggleKey: Enum.KeyCode,
+	InputSuppressSeconds: number,
+
+	-- Camera framing
+	PivotHeight: number,
+	TargetFocusHeight: number,
+	ShoulderOffset: number,
+	CameraLift: number,
+	MinBoom: number,
+	BaseBoom: number,
+	BoomPerStud: number,
+	MaxBoom: number,
+
+	-- Target marker
+	MarkerColor: Color3,
+}
+
+local CameraLockConfig: CameraLockConfig = table.freeze({
+	-- Target selection -------------------------------------------------------
+	TargetTag = "CameraLockTarget", -- CollectionService tag for player-like NPC targets (optional)
+	IncludeTaggedTargets = true,    -- also treat tagged NPC models as targets next to real players
+	ExcludeTeammates = true,        -- skip players on the same Team (only when both have one)
+	NoticeDuration = 3,             -- seconds a status notice stays before it clears
+
+	-- Input ------------------------------------------------------------------
+	DefaultToggleKey = Enum.KeyCode.Q,
+	GamepadToggleKey = Enum.KeyCode.ButtonR3,
+	InputSuppressSeconds = 0.2,     -- ignore toggle briefly after a keybind capture
+
+	-- Camera framing ---------------------------------------------------------
+	PivotHeight = 1.7,              -- studs above the player's HumanoidRootPart
+	TargetFocusHeight = 1.2,        -- fallback head height above the target root (used only when no Head part exists)
+	ShoulderOffset = 2.2,           -- studs to the player's right
+	CameraLift = 0.6,               -- extra studs above the pivot
+	MinBoom = 9.0,                  -- closest framing distance behind the player
+	BaseBoom = 9.5,                 -- framing distance at zero separation
+	BoomPerStud = 0.09,             -- extra boom per stud of player-target distance
+	MaxBoom = 16.0,                 -- furthest framing distance behind the player
+
+	-- Target marker ----------------------------------------------------------
+	MarkerColor = Color3.fromRGB(255, 196, 84),
+})
+
+return CameraLockConfig

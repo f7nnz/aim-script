@@ -1,2 +1,137 @@
-# aim-script
-Aim Script - client-side lock-on camera with a lobby target list, loadstring bundle for Roblox
+# Aim Script
+
+Client-side **lock-on camera** for Roblox. It frames your character and the target,
+aims the camera and turns your character toward the closest living player's head, or
+toward the player you click in the lobby list.
+
+Everything is code: the loader builds the panel, lobby list, and on-screen lock button
+itself, so you can use it in any game. There are no dummies or map setup in this repo.
+
+## Loadstring (inject anytime)
+
+Copy the contents of [`loadstring.lua`](loadstring.lua) into an executor, or run the
+loader from a URL:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/f7nnz/aim-script/main/loadstring.lua"))()
+```
+
+`loadstring.lua` downloads the five scripts in [`src/`](src), assembles them into one
+bundle in memory, and runs it in the current game.
+
+- Needs an executor that provides `loadstring` and `game:HttpGet`.
+- Run it again to reload: the old panel is removed and the fresh copy is used.
+- No setup in the game is needed. Targets are the real players in the lobby.
+- To change settings, edit `src/CameraLockConfig.luau` (on GitHub or in your fork);
+  the next run picks them up.
+
+## What it does
+
+- **No max distance.** Any living target in the game can be locked, no matter how far.
+- **Closest target by default.** Locking follows the closest living player and switches
+  when another player becomes closer.
+- **Clickable lobby list.** The panel shows every other player's display name (plus
+  tagged NPCs when enabled). Click a name to lock that player instead. The pick stays
+  until you release the lock. Teammates and players who are still loading are shown
+  greyed out and cannot be locked.
+- **Exact head tracking, no delay.** The camera is updated every render frame straight
+  from the current positions and always aims at the target's `Head` part. There is no
+  smoothing or turn-speed cap.
+- **Character turns vertically too.** The root turns horizontally toward the head; the
+  visible body pitches up or down (clamped to ±80°) so it aims at the target's head on
+  both planes while movement stays stable.
+- **The camera clips through walls.** There are no collision checks or pull-in.
+- **No wheel / swipe switching.** Only the closest target or the list pick is used.
+- **Movable tab + collapse button.** Drag the `CAMERA LOCK` title bar with mouse or
+  touch. The `-` button collapses the panel to just the title row (`+` expands it).
+  The panel stays inside the screen.
+- **Release and restore.** Releasing (toggle, defeat, respawn, target death/leave, or
+  running the script again) restores the camera type/subject, character rotation, and
+  removes the target marker.
+
+## Controls
+
+| Action | Input |
+|---|---|
+| Lock / release | `Q` (default), gamepad `R3`, or the on-screen `LOCK ON` / `RELEASE LOCK` button |
+| Pick a target | Click a name in the lobby list (locks that player; release to return to closest) |
+| Change toggle key | Click the key button (`Q`), then press any key. `Esc`, gamepad `B`, or clicking it again cancels. |
+| Move the panel | Drag the title bar |
+| Collapse / expand | Click `-` / `+` in the title bar |
+
+Inputs are ignored while a TextBox has focus, while rebinding a key, and briefly after
+a rebind. The mouse stays free while locked so you can use the list, drag, and collapse.
+
+## Files
+
+| File | Role |
+|---|---|
+| `loadstring.lua` | Loader to copy into an executor. Downloads `src/`, assembles the bundle in memory, and runs it. |
+| `src/CameraLockConfig.luau` | ModuleScript: all tunable settings. |
+| `src/CameraLockShared.luau` | ModuleScript: lobby membership, display-name, and teammate rules shared by the GUI list and the controller. |
+| `src/CameraLockGuiBuilder.luau` | ModuleScript: builds the `CameraLockGui` ScreenGui hierarchy in code. |
+| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list, keybind capture, on-screen toggle button. |
+| `src/CameraLockController.luau` | LocalScript: input binding, target selection, camera, body turn, marker, release/restore. |
+
+## Settings (`src/CameraLockConfig.luau`)
+
+| Setting | Default | Effect |
+|---|---|---|
+| `TargetTag` | `"CameraLockTarget"` | CollectionService tag used for extra NPC targets |
+| `IncludeTaggedTargets` | `true` | Also allow models with `TargetTag` (with a Humanoid) as targets. Set to `false` for players only. |
+| `ExcludeTeammates` | `true` | Skip players on your Team (only when both players have a team) |
+| `NoticeDuration` | `3` | Seconds a status notice stays before clearing |
+| `DefaultToggleKey` | `Q` | Starting lock key |
+| `GamepadToggleKey` | `ButtonR3` | Always-bound gamepad toggle |
+| `InputSuppressSeconds` | `0.2` | Ignore toggle right after rebinding |
+| `PivotHeight` | `1.7` | Camera pivot height above your root |
+| `TargetFocusHeight` | `1.2` | Fallback aim height above target root when there is no `Head` part |
+| `ShoulderOffset` | `2.2` | Right-shoulder camera offset (studs) |
+| `CameraLift` | `0.6` | Extra camera height (studs) |
+| `MinBoom` / `BaseBoom` / `BoomPerStud` / `MaxBoom` | `9` / `9.5` / `0.09` / `16` | Camera distance behind the player: `clamp(BaseBoom + distance * BoomPerStud, MinBoom, MaxBoom)` |
+| `MarkerColor` | amber | Ring, center dot, and distance label color on the target |
+
+## Using the source files directly in Studio
+
+1. Put `CameraLockConfig`, `CameraLockShared`, and `CameraLockGuiBuilder` into
+   `ReplicatedStorage` as ModuleScripts.
+2. Create two BindableEvents in `ReplicatedStorage`: `CameraLockToggleRequest` and
+   `CameraLockTargetRequest`.
+3. Put `CameraLockController` into `StarterPlayer.StarterPlayerScripts` as a LocalScript.
+4. Build the UI: run `require(game.ReplicatedStorage.CameraLockGuiBuilder).build(game.StarterGui)`
+   in the Studio command bar (Edit mode). This creates `StarterGui.CameraLockGui`.
+5. Add a LocalScript named `CameraLockGuiClient` as a child of `CameraLockGui` and paste
+   `CameraLockGuiClient.luau` into it.
+6. Press Play and click **Inject Script**.
+
+## How the loader works
+
+`loadstring.lua`:
+
+1. Downloads the five files in `src/` from `raw.githubusercontent.com`.
+2. Normalizes each file (drops the leading `--!strict`, changes `export type` to
+   `type`) and points its module lookups and GUI reference at the local wrapper
+   instead of `ReplicatedStorage` / `script.Parent`. It fails loudly if an expected
+   line in a source file is missing, so a broken download cannot run half-wired.
+3. Wraps the files as local functions, compiles the result with `loadstring`, and runs
+   it as one chunk.
+4. The bundle reuses or creates the two BindableEvents in `ReplicatedStorage`
+   (client-side only), removes any previous `PlayerGui.CameraLockGui` (its `Destroying`
+   handlers release an active lock and disconnect the old GUI/controller), builds the
+   GUI with `CameraLockGuiBuilder`, and starts the GUI client and controller with
+   `InjectRequested = true`, so the panel opens as "Script Active" and ready.
+
+## Notes and limits
+
+- Client-side only, with no server code and no data or settings saved.
+- The camera intentionally has no collision handling; walls can block the view.
+- Body pitch uses the modern R15 `AnimationConstraint` root joint (`Attachment0.CFrame`),
+  with a fallback for legacy `Motor6D` rigs (`Transform`). The root stays upright so
+  walking stays stable.
+- Not verified with a real second player, teams in a live server, gamepad hardware,
+  touch drag, phone layout, or legacy `Motor6D` avatars. Verified in solo Studio Play:
+  build, auto-inject, closest lock, manual list pick, exact head aim, body pitch,
+  walking, walls, drag, collapse/expand, release/restore, and reloading (old panel
+  replaced, one toggle binding). The loader was verified in Studio Edit with a local
+  file shim in place of `game:HttpGet`: its assembled bundle matched the Play-tested
+  bundle. Fetching from GitHub and running through a real executor were not tested.
