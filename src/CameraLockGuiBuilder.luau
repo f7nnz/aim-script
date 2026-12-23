@@ -2,306 +2,342 @@
 --[[
 	CameraLockGuiBuilder (ModuleScript) - ReplicatedStorage.CameraLockGuiBuilder
 	Builds the CameraLockGui ScreenGui hierarchy in code, so the camera-lock interface
-	can be recreated in any game without copying instances by hand.
+	can be added to any place without copying instances by hand.
 
-	Returns the CameraLockGui ScreenGui (parented to the given parent, normally
-	the LocalPlayer's PlayerGui or StarterGui). The screen still needs its logic
-	LocalScript named CameraLockGuiClient as a child of CameraLockGui.
+	Usage (runtime):
+		local CameraLockGuiBuilder = require(ReplicatedStorage.CameraLockGuiBuilder)
+		local gui = CameraLockGuiBuilder.build(playerGui) -- ScreenGui named "CameraLockGui"
+
+	Usage (Studio, to author the hierarchy in StarterGui):
+		require(game.ReplicatedStorage.CameraLockGuiBuilder).build(game.StarterGui)
+
+	The bundled aim-script.lua wires the GUI client and controller to the built ScreenGui
+	automatically. For a hand-made Studio setup, add a LocalScript named "CameraLockGuiClient"
+	(as a child of the ScreenGui) containing CameraLockGuiClient.luau.
 ]]
+
+export type CameraLockGuiBuilder = {
+	build: (parent: Instance) -> ScreenGui,
+	destroyExisting: (parent: Instance) -> (),
+}
 
 local CameraLockGuiBuilder = {}
 
-local function make(className: string, properties: { [string]: any }, children: { Instance }?): Instance
+local function create(className: string, parent: Instance, name: string): any
 	local instance = Instance.new(className)
-	for key, value in properties do
-		if key ~= "Parent" then
-			(instance :: any)[key] = value
-		end
-	end
-	if children ~= nil then
-		for _, child in children do
-			child.Parent = instance
-		end
-	end
-	local parent = properties.Parent
-	if parent ~= nil then
-		instance.Parent = parent
-	end
+	instance.Name = name
+	instance.Parent = parent
 	return instance
 end
 
-local function corner(radius: number, parent: Instance): Instance
-	return make("UICorner", { CornerRadius = UDim.new(0, radius), Parent = parent }, {})
+local function addCorner(parent: Instance, radius: UDim)
+	local corner = create("UICorner", parent, "UICorner")
+	corner.CornerRadius = radius
 end
 
-local function outline(color: Color3, transparency: number, parent: Instance): Instance
-	return make("UIStroke", { Color = color, Transparency = transparency, Thickness = 1, Parent = parent }, {})
+local function addStroke(
+	parent: Instance,
+	color: Color3,
+	thickness: number,
+	transparency: number,
+	applyMode: Enum.ApplyStrokeMode
+)
+	local stroke = create("UIStroke", parent, "UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.Transparency = transparency
+	stroke.ApplyStrokeMode = applyMode
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Enabled = true
 end
 
-local function padding(parent: Instance, top: number, right: number, bottom: number, left: number): Instance
-	return make("UIPadding", {
-		PaddingTop = UDim.new(0, top),
-		PaddingRight = UDim.new(0, right),
-		PaddingBottom = UDim.new(0, bottom),
-		PaddingLeft = UDim.new(0, left),
-		Parent = parent,
-	}, {})
+local function makeLabel(parent: Instance, name: string, text: string): TextLabel
+	local label = create("TextLabel", parent, name)
+	label.AnchorPoint = Vector2.new(0, 0)
+	label.Position = UDim2.new(0, 0, 0, 0)
+	label.AutomaticSize = Enum.AutomaticSize.None
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 1
+	label.Visible = true
+	label.ZIndex = 1
+	label.Text = text
+	label.Font = Enum.Font.Gotham
+	label.TextTransparency = 0
+	label.TextScaled = false
+	label.TextWrapped = false
+	label.TextTruncate = Enum.TextTruncate.None
+	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.TextStrokeTransparency = 1
+	label.RichText = false
+	label.LineHeight = 1
+	return label
+end
+
+local function makeButton(parent: Instance, name: string, text: string): TextButton
+	local button = create("TextButton", parent, name)
+	button.AnchorPoint = Vector2.new(0, 0)
+	button.Position = UDim2.new(0, 0, 0, 0)
+	button.AutomaticSize = Enum.AutomaticSize.None
+	button.BackgroundTransparency = 0
+	button.BorderSizePixel = 0
+	button.Visible = true
+	button.ZIndex = 1
+	button.Active = true
+	button.AutoButtonColor = true
+	button.Selectable = true
+	button.Text = text
+	button.Font = Enum.Font.GothamBold
+	button.TextTransparency = 0
+	button.TextXAlignment = Enum.TextXAlignment.Center
+	button.TextYAlignment = Enum.TextYAlignment.Center
+	button.TextScaled = false
+	button.TextWrapped = false
+	button.TextTruncate = Enum.TextTruncate.None
+	button.RichText = false
+	return button
 end
 
 function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
-	local gui = make("ScreenGui", {
-		Name = "CameraLockGui",
-		ResetOnSpawn = false,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		IgnoreGuiInset = true,
-		DisplayOrder = 10,
-		Parent = parent,
-	}, {}) :: ScreenGui
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "CameraLockGui"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = false
+	gui.DisplayOrder = 10
+	gui.Enabled = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.FullscreenExtension
+	gui.ClipToDeviceSafeArea = true
 
-	gui:SetAttribute("LobbyTargets", "")
-	gui:SetAttribute("LobbyReady", "")
-	gui:SetAttribute("LobbyTeammates", "")
+	-- Panel ------------------------------------------------------------------
+	local panel = create("Frame", gui, "InjectorPanel")
+	panel.AnchorPoint = Vector2.new(0, 0)
+	panel.Position = UDim2.new(0, 16, 0, 16)
+	panel.Size = UDim2.new(0, 300, 0, 0)
+	panel.AutomaticSize = Enum.AutomaticSize.Y
+	panel.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+	panel.BackgroundTransparency = 0.06
+	panel.BorderSizePixel = 0
+	panel.ClipsDescendants = false
+	panel.Visible = true
+	panel.ZIndex = 1
+	panel.LayoutOrder = 0
+	panel.Active = false
+	panel.Style = Enum.FrameStyle.Custom
+	addCorner(panel, UDim.new(0, 12))
+	addStroke(panel, Color3.fromRGB(58, 66, 82), 1, 0.35, Enum.ApplyStrokeMode.Contextual)
+	local panelPadding = create("UIPadding", panel, "UIPadding")
+	panelPadding.PaddingLeft = UDim.new(0, 16)
+	panelPadding.PaddingRight = UDim.new(0, 16)
+	panelPadding.PaddingTop = UDim.new(0, 14)
+	panelPadding.PaddingBottom = UDim.new(0, 14)
+	local panelLayout = create("UIListLayout", panel, "UIListLayout")
+	panelLayout.Padding = UDim.new(0, 8)
+	panelLayout.FillDirection = Enum.FillDirection.Vertical
+	panelLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	panelLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+	panelLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	panelLayout.Wraps = false
+
+	-- Header (drag handle) ---------------------------------------------------
+	local header = create("Frame", panel, "Header")
+	header.AnchorPoint = Vector2.new(0, 0)
+	header.Position = UDim2.new(0, 0, 0, 0)
+	header.Size = UDim2.new(1, 0, 0, 26)
+	header.AutomaticSize = Enum.AutomaticSize.None
+	header.BackgroundTransparency = 1
+	header.BorderSizePixel = 0
+	header.ClipsDescendants = false
+	header.Visible = true
+	header.ZIndex = 1
+	header.LayoutOrder = 0
+	header.Active = true
+	header.Style = Enum.FrameStyle.Custom
+
+	local title = makeLabel(header, "Title", "CAMERA LOCK")
+	title.Size = UDim2.new(1, -34, 1, 0)
+	title.LayoutOrder = 0
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 15
+	title.TextColor3 = Color3.fromRGB(240, 243, 248)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextYAlignment = Enum.TextYAlignment.Center
+
+	local collapseButton = makeButton(header, "CollapseButton", "-")
+	collapseButton.AnchorPoint = Vector2.new(1, 0.5)
+	collapseButton.Position = UDim2.new(1, 0, 0.5, 0)
+	collapseButton.Size = UDim2.new(0, 28, 0, 24)
+	collapseButton.LayoutOrder = 0
+	collapseButton.BackgroundColor3 = Color3.fromRGB(44, 51, 64)
+	collapseButton.Font = Enum.Font.GothamBold
+	collapseButton.TextSize = 15
+	collapseButton.TextColor3 = Color3.fromRGB(240, 243, 248)
+	addCorner(collapseButton, UDim.new(0, 6))
+	addStroke(collapseButton, Color3.fromRGB(96, 108, 132), 1, 0.25, Enum.ApplyStrokeMode.Contextual)
+
+	-- Subtitle ---------------------------------------------------------------
+	local subtitle = makeLabel(panel, "Subtitle", "Drag the title bar to move")
+	subtitle.Size = UDim2.new(1, 0, 0, 15)
+	subtitle.LayoutOrder = 1
+	subtitle.TextSize = 12
+	subtitle.TextColor3 = Color3.fromRGB(145, 156, 173)
+	subtitle.TextXAlignment = Enum.TextXAlignment.Left
+	subtitle.TextYAlignment = Enum.TextYAlignment.Center
+
+	-- Inject button ----------------------------------------------------------
+	local injectButton = makeButton(panel, "InjectButton", "Inject Script")
+	injectButton.Size = UDim2.new(1, 0, 0, 34)
+	injectButton.LayoutOrder = 2
+	injectButton.BackgroundColor3 = Color3.fromRGB(255, 190, 80)
+	injectButton.Font = Enum.Font.GothamBold
+	injectButton.TextSize = 14
+	injectButton.TextColor3 = Color3.fromRGB(20, 22, 26)
+	addCorner(injectButton, UDim.new(0, 8))
+
+	-- Key row ----------------------------------------------------------------
+	local keyRow = create("Frame", panel, "KeyRow")
+	keyRow.AnchorPoint = Vector2.new(0, 0)
+	keyRow.Position = UDim2.new(0, 0, 0, 0)
+	keyRow.Size = UDim2.new(1, 0, 0, 30)
+	keyRow.AutomaticSize = Enum.AutomaticSize.None
+	keyRow.BackgroundTransparency = 1
+	keyRow.BorderSizePixel = 0
+	keyRow.ClipsDescendants = false
+	keyRow.Visible = true
+	keyRow.ZIndex = 1
+	keyRow.LayoutOrder = 3
+	keyRow.Active = false
+	keyRow.Style = Enum.FrameStyle.Custom
+
+	local keyCaption = makeLabel(keyRow, "KeyCaption", "Toggle key")
+	keyCaption.Size = UDim2.new(1, -100, 1, 0)
+	keyCaption.LayoutOrder = 0
+	keyCaption.TextSize = 13
+	keyCaption.TextColor3 = Color3.fromRGB(220, 226, 235)
+	keyCaption.TextXAlignment = Enum.TextXAlignment.Left
+	keyCaption.TextYAlignment = Enum.TextYAlignment.Center
+
+	local keybindButton = makeButton(keyRow, "KeybindButton", "Q")
+	keybindButton.AnchorPoint = Vector2.new(1, 0.5)
+	keybindButton.Position = UDim2.new(1, 0, 0.5, 0)
+	keybindButton.Size = UDim2.new(0, 96, 0, 28)
+	keybindButton.LayoutOrder = 0
+	keybindButton.BackgroundColor3 = Color3.fromRGB(44, 51, 64)
+	keybindButton.Font = Enum.Font.GothamBold
+	keybindButton.TextSize = 13
+	keybindButton.TextColor3 = Color3.fromRGB(240, 243, 248)
+	addCorner(keybindButton, UDim.new(0, 7))
+	addStroke(keybindButton, Color3.fromRGB(96, 108, 132), 1, 0.25, Enum.ApplyStrokeMode.Contextual)
+
+	-- Status -----------------------------------------------------------------
+	local statusLabel = makeLabel(panel, "StatusLabel", "Not injected. Press Inject Script.")
+	statusLabel.Size = UDim2.new(1, 0, 0, 16)
+	statusLabel.LayoutOrder = 4
+	statusLabel.TextSize = 12
+	statusLabel.TextColor3 = Color3.fromRGB(145, 156, 173)
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+	statusLabel.TextYAlignment = Enum.TextYAlignment.Center
+	statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	-- Lobby list -------------------------------------------------------------
+	local lobbySection = create("Frame", panel, "LobbySection")
+	lobbySection.AnchorPoint = Vector2.new(0, 0)
+	lobbySection.Position = UDim2.new(0, 0, 0, 0)
+	lobbySection.Size = UDim2.new(1, 0, 0, 148)
+	lobbySection.AutomaticSize = Enum.AutomaticSize.None
+	lobbySection.BackgroundColor3 = Color3.fromRGB(27, 32, 42)
+	lobbySection.BackgroundTransparency = 0
+	lobbySection.BorderSizePixel = 0
+	lobbySection.ClipsDescendants = false
+	lobbySection.Visible = true
+	lobbySection.ZIndex = 1
+	lobbySection.LayoutOrder = 5
+	lobbySection.Active = false
+	lobbySection.Style = Enum.FrameStyle.Custom
+	addCorner(lobbySection, UDim.new(0, 8))
+	addStroke(lobbySection, Color3.fromRGB(58, 66, 82), 1, 0.45, Enum.ApplyStrokeMode.Border)
+	local lobbyPadding = create("UIPadding", lobbySection, "UIPadding")
+	lobbyPadding.PaddingLeft = UDim.new(0, 8)
+	lobbyPadding.PaddingRight = UDim.new(0, 8)
+	lobbyPadding.PaddingTop = UDim.new(0, 8)
+	lobbyPadding.PaddingBottom = UDim.new(0, 8)
+
+	local lobbyTitle = makeLabel(lobbySection, "LobbyTitle", "LOBBY - CLICK A NAME TO LOCK ON")
+	lobbyTitle.Size = UDim2.new(1, 0, 0, 14)
+	lobbyTitle.LayoutOrder = 0
+	lobbyTitle.Font = Enum.Font.GothamBold
+	lobbyTitle.TextSize = 11
+	lobbyTitle.TextColor3 = Color3.fromRGB(145, 156, 173)
+	lobbyTitle.TextXAlignment = Enum.TextXAlignment.Left
+	lobbyTitle.TextYAlignment = Enum.TextYAlignment.Center
+
+	local playerList = create("ScrollingFrame", lobbySection, "PlayerList")
+	playerList.AnchorPoint = Vector2.new(0, 0)
+	playerList.Position = UDim2.new(0, 0, 0, 20)
+	playerList.Size = UDim2.new(1, 0, 0, 112)
+	playerList.AutomaticSize = Enum.AutomaticSize.None
+	playerList.BackgroundTransparency = 1
+	playerList.BorderSizePixel = 0
+	playerList.ClipsDescendants = true
+	playerList.Visible = true
+	playerList.ZIndex = 1
+	playerList.LayoutOrder = 0
+	playerList.Active = false
+	playerList.CanvasSize = UDim2.new(0, 0, 0, 0)
+	playerList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	playerList.ScrollingDirection = Enum.ScrollingDirection.Y
+	playerList.ScrollBarThickness = 3
+	playerList.ScrollBarImageColor3 = Color3.fromRGB(96, 108, 132)
+	playerList.ScrollBarImageTransparency = 0
+	playerList.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+	playerList.ScrollingEnabled = true
+
+	local listLayout = create("UIListLayout", playerList, "UIListLayout")
+	listLayout.Padding = UDim.new(0, 4)
+	listLayout.FillDirection = Enum.FillDirection.Vertical
+	listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	listLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Wraps = false
+
+	-- On-screen lock button --------------------------------------------------
+	local lockButton = makeButton(gui, "LockButton", "LOCK ON")
+	lockButton.AnchorPoint = Vector2.new(1, 0.5)
+	lockButton.Position = UDim2.new(1, -18, 0.5, 0)
+	lockButton.Size = UDim2.new(0, 128, 0, 46)
+	lockButton.BackgroundColor3 = Color3.fromRGB(255, 190, 80)
+	lockButton.Visible = false
+	lockButton.Font = Enum.Font.GothamBold
+	lockButton.TextSize = 14
+	lockButton.TextColor3 = Color3.fromRGB(20, 22, 26)
+	addCorner(lockButton, UDim.new(0, 10))
+	addStroke(lockButton, Color3.fromRGB(18, 21, 27), 1, 0.55, Enum.ApplyStrokeMode.Contextual)
+
+	-- Locked target (read by the GUI client for the row highlight) ------------
+	local lockedTarget = create("ObjectValue", gui, "LockedTarget")
+
+	-- Default attribute values (the scripts overwrite these at runtime) -------
+	gui:SetAttribute("Injected", false)
 	gui:SetAttribute("InjectRequested", false)
 	gui:SetAttribute("Locked", false)
-	gui:SetAttribute("LockedCharacterName", "")
-	gui:SetAttribute("LockedTargetLabel", "")
-	gui:SetAttribute("LockedTargetIsPlayer", false)
-	gui:SetAttribute("LockedKeyName", "Q")
-	gui:SetAttribute("Rebinding", false)
-	gui:SetAttribute("StatusText", "")
-	gui:SetAttribute("NoticeText", "")
+	gui:SetAttribute("CapturingKey", false)
+	gui:SetAttribute("ToggleKey", "Q")
+	gui:SetAttribute("TargetName", "")
+	gui:SetAttribute("TargetDistance", 0)
+	gui:SetAttribute("Notice", "")
 
-	local panel = make("Frame", {
-		Name = "Panel",
-		AnchorPoint = Vector2.new(0, 0),
-		Position = UDim2.fromOffset(16, 16),
-		Size = UDim2.fromOffset(300, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Color3.fromRGB(26, 26, 30),
-		BackgroundTransparency = 0.08,
-		BorderSizePixel = 0,
-		Active = true,
-		Parent = gui,
-	}, {})
-	corner(10, panel)
-	outline(Color3.fromRGB(255, 196, 84), 0.55, panel)
-	padding(panel, 16, 16, 14, 14)
+	-- Keep references used only for clarity/order; silence unused warnings.
+	local _ = lockedTarget
 
-	local layout = make("UIListLayout", {
-		Name = "Layout",
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		FillDirection = Enum.FillDirection.Vertical,
-		HorizontalAlignment = Enum.HorizontalAlignment.Left,
-		VerticalAlignment = Enum.VerticalAlignment.Top,
-		Padding = UDim.new(0, 8),
-		Parent = panel,
-	}, {})
-	layout:SetAttribute("PanelDragHandle", false)
-
-	make("TextLabel", {
-		Name = "Title",
-		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, 18),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		Text = "CAMERA LOCK",
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(255, 196, 84),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = panel,
-	}, {})
-
-	make("TextLabel", {
-		Name = "Status",
-		LayoutOrder = 2,
-		Size = UDim2.new(1, 0, 0, 16),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		Text = "Wait for the script to inject.",
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(232, 232, 236),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = panel,
-	}, {})
-
-	local targetRow = make("Frame", {
-		Name = "TargetRow",
-		LayoutOrder = 3,
-		Size = UDim2.new(1, 0, 0, 24),
-		BackgroundTransparency = 1,
-		Parent = panel,
-	}, {})
-
-	make("Frame", {
-		Name = "Swatch",
-		Position = UDim2.fromOffset(0, 6),
-		Size = UDim2.fromOffset(12, 12),
-		BackgroundColor3 = Color3.fromRGB(255, 196, 84),
-		BackgroundTransparency = 0.05,
-		BorderSizePixel = 0,
-		Parent = targetRow,
-	}, {})
-
-	make("TextLabel", {
-		Name = "TargetName",
-		Position = UDim2.fromOffset(20, 0),
-		Size = UDim2.new(1, -20, 1, 0),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		Text = "Target",
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(232, 232, 236),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = targetRow,
-	}, {})
-
-	local keyRow = make("Frame", {
-		Name = "KeyRow",
-		LayoutOrder = 4,
-		Size = UDim2.new(1, 0, 0, 28),
-		BackgroundTransparency = 1,
-		Parent = panel,
-	}, {})
-
-	make("TextLabel", {
-		Name = "KeyLabel",
-		Size = UDim2.new(1, -64, 1, 0),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		Text = "Lock key",
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(150, 150, 158),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = keyRow,
-	}, {})
-
-	local keyButton = make("TextButton", {
-		Name = "KeyButton",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(64, 24),
-		BackgroundColor3 = Color3.fromRGB(44, 44, 50),
-		BackgroundTransparency = 0.05,
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBold,
-		Text = "Q",
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(232, 232, 236),
-		TextWrapped = true,
-		AutoButtonColor = true,
-		Parent = keyRow,
-	}, {})
-	corner(6, keyButton)
-	keyButton:SetAttribute("LockKeyButton", true)
-
-	local lockButton = make("TextButton", {
-		Name = "LockButton",
-		LayoutOrder = 5,
-		Size = UDim2.new(1, 0, 0, 34),
-		BackgroundColor3 = Color3.fromRGB(255, 196, 84),
-		BackgroundTransparency = 0.05,
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBold,
-		Text = "LOCK ON",
-		TextSize = 14,
-		TextColor3 = Color3.fromRGB(24, 24, 28),
-		AutoButtonColor = true,
-		Parent = panel,
-	}, {})
-	corner(8, lockButton)
-	lockButton:SetAttribute("CameraLockToggleButton", true)
-
-	make("TextLabel", {
-		Name = "Notice",
-		LayoutOrder = 6,
-		Size = UDim2.new(1, 0, 0, 16),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		Text = "",
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(255, 196, 84),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = panel,
-	}, {})
-
-	local lobbyList = make("ScrollingFrame", {
-		Name = "PlayerList",
-		LayoutOrder = 7,
-		Size = UDim2.new(1, 0, 0, 112),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		CanvasSize = UDim2.new(0, 0, 0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 4,
-		ScrollBarImageColor3 = Color3.fromRGB(255, 196, 84),
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
-		ClipsDescendants = true,
-		Parent = panel,
-	}, {})
-
-	make("UIListLayout", {
-		Name = "ListLayout",
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		FillDirection = Enum.FillDirection.Vertical,
-		HorizontalAlignment = Enum.HorizontalAlignment.Left,
-		VerticalAlignment = Enum.VerticalAlignment.Top,
-		Padding = UDim.new(0, 4),
-		Parent = lobbyList,
-	}, {})
-
-	local lockedTarget = make("Frame", {
-		Name = "LockedTarget",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(0, 0),
-		BackgroundTransparency = 1,
-		Visible = false,
-		Parent = gui,
-	}, {})
-
-	local lockedRing = make("Frame", {
-		Name = "Ring",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(58, 58),
-		BackgroundTransparency = 1,
-		Parent = lockedTarget,
-	}, {})
-	make("UICorner", { CornerRadius = UDim.new(1, 0), Parent = lockedRing }, {})
-	outline(Color3.fromRGB(255, 196, 84), 0.25, lockedRing)
-
-	local lockedDot = make("Frame", {
-		Name = "Dot",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(6, 6),
-		BackgroundColor3 = Color3.fromRGB(255, 196, 84),
-		BackgroundTransparency = 0.1,
-		BorderSizePixel = 0,
-		Parent = lockedTarget,
-	}, {})
-	make("UICorner", { CornerRadius = UDim.new(1, 0), Parent = lockedDot }, {})
-
-	make("TextLabel", {
-		Name = "Distance",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 40),
-		Size = UDim2.fromOffset(72, 16),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		Text = "",
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(255, 196, 84),
-		TextStrokeTransparency = 0.35,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Parent = lockedTarget,
-	}, {})
-
+	gui.Parent = parent
 	return gui
+end
+
+function CameraLockGuiBuilder.destroyExisting(parent: Instance)
+	local existing = parent:FindFirstChild("CameraLockGui")
+	if existing ~= nil then
+		existing:Destroy()
+	end
 end
 
 return CameraLockGuiBuilder
