@@ -1,0 +1,525 @@
+--!strict
+--[[
+	CameraLockGuiClient (LocalScript) - StarterGui.CameraLockGui.CameraLockGuiClient
+	Owns the movable, collapsible panel, the lobby target list, keybind capture, and the
+	on-screen toggle button. Controller state is read from ScreenGui attributes and the
+	LockedTarget ObjectValue; requests go through ReplicatedStorage bindable events.
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage:WaitForChild("CameraLockConfig"))
+local Shared = require(ReplicatedStorage:WaitForChild("CameraLockShared"))
+
+local function requireBindable(name: string): BindableEvent
+	local instance = ReplicatedStorage:WaitForChild(name, 10)
+	if not instance or not instance:IsA("BindableEvent") then
+		error(string.format("CameraLockGuiClient: ReplicatedStorage.%s must be a BindableEvent", name))
+	end
+	return instance :: BindableEvent
+end
+
+local toggleRequest = requireBindable("CameraLockToggleRequest")
+local targetRequest = requireBindable("CameraLockTargetRequest")
+
+local guiInstance = script.Parent
+if not guiInstance or not guiInstance:IsA("ScreenGui") then
+	error("CameraLockGuiClient must be a child of a ScreenGui")
+end
+local gui: ScreenGui = guiInstance
+local localPlayer = Players.LocalPlayer
+
+local function requireChild(parent: Instance, name: string, className: string): Instance
+	local child = parent:WaitForChild(name)
+	if child.ClassName ~= className then
+		error(string.format("CameraLockGuiClient: %s must be a %s", name, className))
+	end
+	return child
+end
+
+local injectorPanel = requireChild(gui, "InjectorPanel", "Frame") :: Frame
+local header = requireChild(injectorPanel, "Header", "Frame") :: Frame
+local collapseButton = requireChild(header, "CollapseButton", "TextButton") :: TextButton
+local subtitle = requireChild(injectorPanel, "Subtitle", "TextLabel") :: TextLabel
+local injectButton = requireChild(injectorPanel, "InjectButton", "TextButton") :: TextButton
+local keyRow = requireChild(injectorPanel, "KeyRow", "Frame") :: Frame
+local keybindButton = requireChild(keyRow, "KeybindButton", "TextButton") :: TextButton
+local statusLabel = requireChild(injectorPanel, "StatusLabel", "TextLabel") :: TextLabel
+local lobbySection = requireChild(injectorPanel, "LobbySection", "Frame") :: Frame
+local playerList = requireChild(lobbySection, "PlayerList", "ScrollingFrame") :: ScrollingFrame
+local listLayout = playerList:FindFirstChildOfClass("UIListLayout")
+local lockButton = requireChild(gui, "LockButton", "TextButton") :: TextButton
+local lockedTargetValue = requireChild(gui, "LockedTarget", "ObjectValue") :: ObjectValue
+
+local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, statusLabel, lobbySection }
+
+-- Palette tokens (kept in sync with the authored StarterGui properties).
+local COLOR_ACCENT = Color3.fromRGB(255, 190, 80)
+local COLOR_DANGER = Color3.fromRGB(255, 99, 99)
+local COLOR_DARK_TEXT = Color3.fromRGB(20, 22, 26)
+local COLOR_PRIMARY = Color3.fromRGB(240, 243, 248)
+local COLOR_READY = Color3.fromRGB(181, 190, 204)
+local COLOR_MUTED = Color3.fromRGB(145, 156, 173)
+local COLOR_WARN = Color3.fromRGB(255, 170, 120)
+local COLOR_BUTTON = Color3.fromRGB(34, 39, 49)
+local COLOR_ROW = Color3.fromRGB(38, 44, 56)
+local COLOR_ROW_LOCKED = Color3.fromRGB(72, 56, 26)
+local COLOR_ROW_STROKE = Color3.fromRGB(96, 108, 132)
+
+type LobbyEntry = {
+	button: TextButton,
+	label: TextLabel,
+	baseTextColor: Color3,
+	character: Model?,
+}
+
+local connections: { RBXScriptConnection } = {}
+local lobbyConnections: { RBXScriptConnection } = {}
+local watchedPlayers: { [Player]: { RBXScriptConnection } } = {}
+local lobbyButtons: { [Instance]: LobbyEntry } = {}
+local lastCaptureFinishedAt = -math.huge
+local collapsed = false
+local dragInput: InputObject? = nil
+local dragStartPointer = Vector2.new(0, 0)
+local dragStartOffset = Vector2.new(0, 0)
+
+local function getStringAttribute(instance: Instance, name: string): string
+	local value = instance:GetAttribute(name)
+	return if type(value) == "string" then value else ""
+end
+
+local function getNumberAttribute(instance: Instance, name: string): number
+	local value = instance:GetAttribute(name)
+	return if type(value) == "number" then value else 0
+end
+
+local function getBooleanAttribute(instance: Instance, name: string): boolean
+	return instance:GetAttribute(name) == true
+end
+
+local function updateLobbyHighlight()
+	local lockedModel = lockedTargetValue.Value
+	local locked = getBooleanAttribute(gui, "Locked")
+	for _, entry in lobbyButtons do
+		local character = entry.character
+		local isLocked = locked and character ~= nil and lockedModel == character
+		entry.button.BackgroundColor3 = if isLocked then COLOR_ROW_LOCKED else COLOR_ROW
+		entry.label.TextColor3 = if isLocked then COLOR_ACCENT else entry.baseTextColor
+	end
+end
+
+local function render()
+	local injected = getBooleanAttribute(gui, "Injected")
+	local locked = getBooleanAttribute(gui, "Locked")
+	local capturing = getBooleanAttribute(gui, "CapturingKey")
+	local toggleKey = getStringAttribute(gui, "ToggleKey")
+	if toggleKey == "" then
+		toggleKey = Config.DefaultToggleKey.Name
+	end
+	local notice = getStringAttribute(gui, "Notice")
+	local targetName = getStringAttribute(gui, "TargetName")
+	local targetDistance = getNumberAttribute(gui, "TargetDistance")
+
+	for _, part in bodyParts do
+		part.Visible = not collapsed
+	end
+	collapseButton.Text = if collapsed then "+" else "-"
+
+	keybindButton.Text = if capturing then "Press a key..." else toggleKey
+	keybindButton.TextColor3 = if capturing then COLOR_ACCENT else COLOR_PRIMARY
+
+	injectButton.Text = if injected then "Script Active" else "Inject Script"
+	injectButton.Active = not injected
+	injectButton.Selectable = not injected
+	injectButton.AutoButtonColor = not injected
+	injectButton.BackgroundColor3 = if injected then COLOR_BUTTON else COLOR_ACCENT
+	injectButton.TextColor3 = if injected then COLOR_MUTED else COLOR_DARK_TEXT
+
+	lockButton.Visible = injected
+	if locked then
+		lockButton.Text = "RELEASE LOCK"
+		lockButton.BackgroundColor3 = COLOR_DANGER
+	else
+		lockButton.Text = "LOCK ON"
+		lockButton.BackgroundColor3 = COLOR_ACCENT
+	end
+	lockButton.TextColor3 = COLOR_DARK_TEXT
+
+	if capturing then
+		statusLabel.Text = "Press any key. Esc or tap again cancels."
+		statusLabel.TextColor3 = COLOR_ACCENT
+	elseif not injected then
+		statusLabel.Text = "Not injected. Press Inject Script."
+		statusLabel.TextColor3 = COLOR_MUTED
+	elseif notice ~= "" then
+		statusLabel.Text = notice
+		statusLabel.TextColor3 = COLOR_WARN
+	elseif locked then
+		local shownName = if targetName ~= "" then targetName else "target"
+		statusLabel.Text = string.format("Locked: %s - %d studs", shownName, math.floor(targetDistance + 0.5))
+		statusLabel.TextColor3 = COLOR_ACCENT
+	else
+		statusLabel.Text = string.format("Ready. Press %s to lock on.", toggleKey)
+		statusLabel.TextColor3 = COLOR_READY
+	end
+
+	updateLobbyHighlight()
+end
+
+local function cleanup()
+	for _, connection in connections do
+		connection:Disconnect()
+	end
+	table.clear(connections)
+	for _, connection in lobbyConnections do
+		connection:Disconnect()
+	end
+	table.clear(lobbyConnections)
+	for otherPlayer, list in watchedPlayers do
+		for _, connection in list do
+			connection:Disconnect()
+		end
+		watchedPlayers[otherPlayer] = nil
+	end
+end
+
+local function refreshLobby()
+	local savedCanvas = playerList.CanvasPosition
+	for _, connection in lobbyConnections do
+		connection:Disconnect()
+	end
+	table.clear(lobbyConnections)
+	table.clear(lobbyButtons)
+	for _, child in playerList:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+
+	local members = Shared.getLobbyMembers(localPlayer)
+	if #members == 0 then
+		local emptyLabel = Instance.new("TextLabel")
+		emptyLabel.Name = "EmptyLabel"
+		emptyLabel.Size = UDim2.new(1, 0, 0, 24)
+		emptyLabel.BackgroundTransparency = 1
+		emptyLabel.Font = Enum.Font.Gotham
+		emptyLabel.TextSize = 11
+		emptyLabel.TextColor3 = COLOR_MUTED
+		emptyLabel.TextXAlignment = Enum.TextXAlignment.Left
+		emptyLabel.Text = "No one else in the lobby"
+		emptyLabel.LayoutOrder = 0
+		emptyLabel.Parent = playerList
+		return
+	end
+
+	for index, member in members do
+		local suffix = ""
+		local baseTextColor = COLOR_PRIMARY
+		if member.isTeammate then
+			suffix = "  (team)"
+			baseTextColor = COLOR_MUTED
+		elseif member.character == nil or member.humanoid == nil then
+			-- Loading or respawning: CharacterAdded / CharacterRemoving refresh this row.
+			suffix = "  (not ready)"
+			baseTextColor = COLOR_MUTED
+		end
+
+		local button = Instance.new("TextButton")
+		button.Name = "LobbyTarget" .. tostring(index)
+		button.LayoutOrder = index
+		button.Size = UDim2.new(1, 0, 0, 24)
+		button.Text = ""
+		button.AutoButtonColor = true
+		button.BackgroundColor3 = COLOR_ROW
+		button.BorderSizePixel = 0
+		button.Active = true
+		button.Selectable = true
+		button:SetAttribute("TargetName", member.displayName)
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = button
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = COLOR_ROW_STROKE
+		stroke.Thickness = 1
+		stroke.Transparency = 0.45
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = button
+
+		local label = Instance.new("TextLabel")
+		label.Name = "Name"
+		label.BackgroundTransparency = 1
+		label.Position = UDim2.fromOffset(8, 0)
+		label.Size = UDim2.new(1, -16, 1, 0)
+		label.Font = Enum.Font.Gotham
+		label.TextSize = 12
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+		label.Text = member.displayName .. suffix
+		label.TextColor3 = baseTextColor
+		label.Parent = button
+
+		local target = member.target
+		local character = member.character
+		table.insert(lobbyConnections, button.Activated:Connect(function()
+			targetRequest:Fire(target)
+		end))
+
+		button.Parent = playerList
+		lobbyButtons[target] = {
+			button = button,
+			label = label,
+			baseTextColor = baseTextColor,
+			character = character,
+		}
+	end
+
+	updateLobbyHighlight()
+
+	-- Keep the list's scroll position when rows are rebuilt.
+	if listLayout ~= nil then
+		task.defer(function()
+			if playerList.Parent == nil then
+				return
+			end
+			local maxY = math.max(0, listLayout.AbsoluteContentSize.Y - playerList.AbsoluteWindowSize.Y)
+			playerList.CanvasPosition = Vector2.new(0, math.min(savedCanvas.Y, maxY))
+		end)
+	end
+end
+
+local function watchPlayer(otherPlayer: Player)
+	if otherPlayer == localPlayer or watchedPlayers[otherPlayer] ~= nil then
+		return
+	end
+	local list: { RBXScriptConnection } = {}
+	watchedPlayers[otherPlayer] = list
+	table.insert(list, otherPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+		refreshLobby()
+	end))
+	table.insert(list, otherPlayer:GetPropertyChangedSignal("DisplayName"):Connect(function()
+		refreshLobby()
+	end))
+	table.insert(list, otherPlayer.CharacterAdded:Connect(function()
+		refreshLobby()
+	end))
+	table.insert(list, otherPlayer.CharacterRemoving:Connect(function()
+		refreshLobby()
+	end))
+end
+
+local function unwatchPlayer(otherPlayer: Player)
+	local list = watchedPlayers[otherPlayer]
+	if list == nil then
+		return
+	end
+	for _, connection in list do
+		connection:Disconnect()
+	end
+	watchedPlayers[otherPlayer] = nil
+end
+
+local function watchAllPlayers()
+	for _, otherPlayer in Players:GetPlayers() do
+		if otherPlayer ~= localPlayer then
+			watchPlayer(otherPlayer)
+		end
+	end
+end
+
+local function setCapturing(capturing: boolean)
+	if not capturing then
+		lastCaptureFinishedAt = os.clock()
+	end
+	gui:SetAttribute("CapturingKey", capturing)
+	render()
+end
+
+local function isPointerOver(guiObject: GuiObject, pointer: Vector2): boolean
+	local topLeft = guiObject.AbsolutePosition
+	local size = guiObject.AbsoluteSize
+	return pointer.X >= topLeft.X and pointer.X <= topLeft.X + size.X
+		and pointer.Y >= topLeft.Y and pointer.Y <= topLeft.Y + size.Y
+end
+
+local function getCanvasSize(): Vector2
+	local size = gui.AbsoluteSize
+	if size.X > 0 and size.Y > 0 then
+		return size
+	end
+	local camera = Workspace.CurrentCamera
+	return if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+end
+
+local function clampPanelPosition(x: number, y: number): Vector2
+	local canvas = getCanvasSize()
+	local panelSize = injectorPanel.AbsoluteSize
+	local maxX = math.max(0, canvas.X - panelSize.X)
+	local maxY = math.max(0, canvas.Y - panelSize.Y)
+	return Vector2.new(math.clamp(x, 0, maxX), math.clamp(y, 0, maxY))
+end
+
+local function applyPanelPosition(x: number, y: number)
+	local clamped = clampPanelPosition(x, y)
+	injectorPanel.Position = UDim2.fromOffset(math.floor(clamped.X + 0.5), math.floor(clamped.Y + 0.5))
+end
+
+local function reclampPanelSoon()
+	task.spawn(function()
+		RunService.Heartbeat:Wait()
+		if injectorPanel.Parent ~= nil then
+			applyPanelPosition(injectorPanel.Position.X.Offset, injectorPanel.Position.Y.Offset)
+		end
+	end)
+end
+
+gui:SetAttribute("ToggleKey", Config.DefaultToggleKey.Name)
+gui:SetAttribute("CapturingKey", false)
+gui:SetAttribute("InjectRequested", false)
+gui:SetAttribute("Injected", false)
+gui:SetAttribute("Locked", false)
+gui:SetAttribute("TargetName", "")
+gui:SetAttribute("TargetDistance", 0)
+gui:SetAttribute("Notice", "")
+lockedTargetValue.Value = nil
+
+for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey" } do
+	table.insert(connections, gui:GetAttributeChangedSignal(attributeName):Connect(function()
+		render()
+	end))
+end
+table.insert(connections, lockedTargetValue:GetPropertyChangedSignal("Value"):Connect(function()
+	updateLobbyHighlight()
+end))
+
+table.insert(connections, injectButton.Activated:Connect(function()
+	if getBooleanAttribute(gui, "Injected") or getBooleanAttribute(gui, "InjectRequested") then
+		return
+	end
+	gui:SetAttribute("InjectRequested", true)
+end))
+
+table.insert(connections, lockButton.Activated:Connect(function()
+	if not getBooleanAttribute(gui, "Injected") then
+		return
+	end
+	toggleRequest:Fire()
+end))
+
+table.insert(connections, keybindButton.Activated:Connect(function()
+	if getBooleanAttribute(gui, "CapturingKey") then
+		setCapturing(false)
+		return
+	end
+	if os.clock() - lastCaptureFinishedAt < 0.2 then
+		return
+	end
+	setCapturing(true)
+end))
+
+table.insert(connections, UserInputService.InputBegan:Connect(function(inputObject: InputObject, _gameProcessedEvent: boolean)
+	if not getBooleanAttribute(gui, "CapturingKey") then
+		return
+	end
+	if inputObject.KeyCode == Enum.KeyCode.Escape or inputObject.KeyCode == Enum.KeyCode.ButtonB then
+		setCapturing(false)
+		return
+	end
+	if inputObject.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
+	end
+	if UserInputService:GetFocusedTextBox() ~= nil then
+		return
+	end
+	if inputObject.KeyCode == Enum.KeyCode.Unknown then
+		return
+	end
+	gui:SetAttribute("ToggleKey", inputObject.KeyCode.Name)
+	setCapturing(false)
+end))
+
+table.insert(connections, collapseButton.Activated:Connect(function()
+	collapsed = not collapsed
+	render()
+	reclampPanelSoon()
+end))
+
+table.insert(connections, header.InputBegan:Connect(function(inputObject: InputObject)
+	if inputObject.UserInputType ~= Enum.UserInputType.MouseButton1 and inputObject.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+	local pointer = Vector2.new(inputObject.Position.X, inputObject.Position.Y)
+	if isPointerOver(collapseButton, pointer) then
+		return
+	end
+	dragInput = inputObject
+	dragStartPointer = pointer
+	dragStartOffset = Vector2.new(injectorPanel.Position.X.Offset, injectorPanel.Position.Y.Offset)
+end))
+
+table.insert(connections, UserInputService.InputChanged:Connect(function(inputObject: InputObject)
+	if dragInput == nil then
+		return
+	end
+	local isMouseDrag = dragInput.UserInputType == Enum.UserInputType.MouseButton1
+	if isMouseDrag then
+		if inputObject.UserInputType ~= Enum.UserInputType.MouseMovement then
+			return
+		end
+	elseif inputObject ~= dragInput then
+		return
+	end
+	local current = Vector2.new(inputObject.Position.X, inputObject.Position.Y)
+	local delta = current - dragStartPointer
+	applyPanelPosition(dragStartOffset.X + delta.X, dragStartOffset.Y + delta.Y)
+end))
+
+table.insert(connections, UserInputService.InputEnded:Connect(function(inputObject: InputObject)
+	if dragInput == nil then
+		return
+	end
+	if inputObject == dragInput or (dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inputObject.UserInputType == Enum.UserInputType.MouseButton1) then
+		dragInput = nil
+	end
+end))
+
+local camera = Workspace.CurrentCamera
+if camera ~= nil then
+	table.insert(connections, camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		applyPanelPosition(injectorPanel.Position.X.Offset, injectorPanel.Position.Y.Offset)
+	end))
+end
+
+watchAllPlayers()
+table.insert(connections, Players.PlayerAdded:Connect(function(otherPlayer: Player)
+	if otherPlayer ~= localPlayer then
+		watchPlayer(otherPlayer)
+	end
+	refreshLobby()
+end))
+table.insert(connections, Players.PlayerRemoving:Connect(function(otherPlayer: Player)
+	unwatchPlayer(otherPlayer)
+	refreshLobby()
+end))
+table.insert(connections, CollectionService:GetInstanceAddedSignal(Config.TargetTag):Connect(function()
+	refreshLobby()
+end))
+table.insert(connections, CollectionService:GetInstanceRemovedSignal(Config.TargetTag):Connect(function()
+	refreshLobby()
+end))
+table.insert(connections, localPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+	refreshLobby()
+end))
+
+refreshLobby()
+render()
+reclampPanelSoon()
+
+script.Destroying:Connect(cleanup)
+gui.Destroying:Connect(cleanup)
