@@ -11,7 +11,7 @@
 	Usage (Studio, to author the hierarchy in StarterGui):
 		require(game.ReplicatedStorage.CameraLockGuiBuilder).build(game.StarterGui)
 
-	The bundled aim-script.lua wires the GUI client and controller to the built ScreenGui
+	loadstring.lua (repo) wires the GUI client and controller to the built ScreenGui
 	automatically. For a hand-made Studio setup, add a LocalScript named "CameraLockGuiClient"
 	(as a child of the ScreenGui) containing CameraLockGuiClient.luau.
 ]]
@@ -98,6 +98,9 @@ local function makeButton(parent: Instance, name: string, text: string): TextBut
 end
 
 function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
+	-- Rebuilding replaces any earlier copy, so a ScreenGui is never duplicated.
+	CameraLockGuiBuilder.destroyExisting(parent)
+
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "CameraLockGui"
 	gui.ResetOnSpawn = false
