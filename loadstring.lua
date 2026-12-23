@@ -3,7 +3,7 @@
 	Repo: https://github.com/f7nnz/aim-script
 
 	Copy this whole file into an executor (or run it from the executor's script box).
-	It downloads the five scripts in src/ from GitHub, assembles them into one bundle
+	It downloads the six scripts in src/ from GitHub, assembles them into one bundle
 	in memory, and runs the bundle in the current game. Running it again cleanly
 	replaces the previous panel, GUI, and lock.
 
@@ -16,6 +16,7 @@ local SOURCE_URLS = {
 	CameraLockGuiBuilder = REPO_RAW .. "/src/CameraLockGuiBuilder.luau",
 	CameraLockConfig = REPO_RAW .. "/src/CameraLockConfig.luau",
 	CameraLockShared = REPO_RAW .. "/src/CameraLockShared.luau",
+	CameraLockCamera = REPO_RAW .. "/src/CameraLockCamera.luau",
 	CameraLockGuiClient = REPO_RAW .. "/src/CameraLockGuiClient.luau",
 	CameraLockController = REPO_RAW .. "/src/CameraLockController.luau",
 }
@@ -81,6 +82,7 @@ end
 
 local CONFIG_REQUIRE = 'local Config = require(ReplicatedStorage:WaitForChild("CameraLockConfig"))'
 local SHARED_REQUIRE = 'local Shared = require(ReplicatedStorage:WaitForChild("CameraLockShared"))'
+local CAMERA_REQUIRE = 'local CameraRig = require(ReplicatedStorage:WaitForChild("CameraLockCamera"))'
 
 local HEADER = [==[--[[
 	Aim Script - Camera Lock-On (bundled, self-contained)
@@ -146,9 +148,13 @@ local function assemble(): string
 	local shared = readSource("CameraLockShared")
 	shared = replaceOnce("CameraLockShared", shared, CONFIG_REQUIRE, "local Config = __deps.CameraLockConfig")
 
+	local cameraModule = readSource("CameraLockCamera")
+	cameraModule = replaceOnce("CameraLockCamera", cameraModule, CONFIG_REQUIRE, "local Config = __deps.CameraLockConfig")
+
 	local controller = readSource("CameraLockController")
 	controller = replaceOnce("CameraLockController", controller, CONFIG_REQUIRE, "local Config = __deps.CameraLockConfig")
 	controller = replaceOnce("CameraLockController", controller, SHARED_REQUIRE, "local Shared = __deps.CameraLockShared")
+	controller = replaceOnce("CameraLockController", controller, CAMERA_REQUIRE, "local CameraRig = __deps.CameraLockCamera")
 	controller = replaceOnce(
 		"CameraLockController",
 		controller,
@@ -175,6 +181,8 @@ local function assemble(): string
 	table.insert(parts, "__deps.CameraLockConfig = __defineConfig()\n")
 	table.insert(parts, moduleFunction("__defineShared", shared, "CameraLockShared"))
 	table.insert(parts, "__deps.CameraLockShared = __defineShared()\n")
+	table.insert(parts, moduleFunction("__defineCamera", cameraModule, "CameraLockCamera"))
+	table.insert(parts, "__deps.CameraLockCamera = __defineCamera()\n")
 	table.insert(parts, moduleFunction("__defineGuiClient", guiClient, "CameraLockGuiClient"))
 	table.insert(parts, moduleFunction("__defineController", controller, "CameraLockController"))
 	table.insert(parts, FOOTER)
