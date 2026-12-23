@@ -16,7 +16,7 @@ loader from a URL:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/f7nnz/aim-script/main/loadstring.lua"))()
 ```
 
-`loadstring.lua` downloads the five scripts in [`src/`](src), assembles them into one
+`loadstring.lua` downloads the six scripts in [`src/`](src), assembles them into one
 bundle in memory, and runs it in the current game.
 
 - Needs an executor that provides `loadstring` and `game:HttpGet`.
@@ -42,12 +42,21 @@ bundle in memory, and runs it in the current game.
   "Cannot lock: teammate". Turning it ON while locked on a teammate releases the lock
   ("Lock released: teammate"). While OFF, teammates appear as normal rows and can be
   locked like anyone else. The starting state comes from `ExcludeTeammates` in the config.
+- **Works in first and third person.** Locking uses the view you are in. In third person
+  the camera uses the shoulder boom framing. In first person (forced first-person camera
+  mode, or zoomed all the way in with the classic camera) the camera stays at your eyes
+  and aims at the target's head, with no boom, shoulder offset, or lift. Your character is
+  hidden like normal first person, except for a held Tool. If the game switches to forced
+  first-person camera mode while you are locked, the view switches to first person too;
+  when it switches back, the lock returns to the view you locked in. Releasing returns you
+  to your normal view.
 - **Exact head tracking, no delay.** The camera is updated every render frame straight
   from the current positions and always aims at the target's `Head` part. There is no
   smoothing or turn-speed cap.
 - **Character turns vertically too.** The root turns horizontally toward the head; the
   visible body pitches up or down (clamped to ±80°) so it aims at the target's head on
-  both planes while movement stays stable.
+  both planes while movement stays stable. In first person the body is hidden, but it
+  still turns toward the target, so walking forward moves toward it.
 - **The camera clips through walls.** There are no collision checks or pull-in.
 - **No wheel / swipe switching.** The target only changes when you click a name in the list.
 - **Movable tab + collapse button.** Drag the `CAMERA LOCK` title bar with mouse or
@@ -55,7 +64,7 @@ bundle in memory, and runs it in the current game.
   The panel stays inside the screen.
 - **Release and restore.** Releasing (toggle, defeat, respawn, target death/leave, or
   running the script again) restores the camera type/subject, character rotation, and
-  removes the target marker.
+  character visibility, and removes the target marker.
 
 ## Controls
 
@@ -78,6 +87,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | `loadstring.lua` | Loader to copy into an executor. Downloads `src/`, assembles the bundle in memory, and runs it. |
 | `src/CameraLockConfig.luau` | ModuleScript: all tunable settings. |
 | `src/CameraLockShared.luau` | ModuleScript: lobby membership, display-name, and teammate rules shared by the GUI list and the controller. |
+| `src/CameraLockCamera.luau` | ModuleScript: camera placement (third-person shoulder boom and first-person eye view) and hiding the local character in first person. |
 | `src/CameraLockGuiBuilder.luau` | ModuleScript: builds the `CameraLockGui` ScreenGui hierarchy in code. |
 | `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list, avoid-teammates toggle, keybind capture, on-screen lock button. |
 | `src/CameraLockController.luau` | LocalScript: input binding, target selection, camera, body turn, marker, release/restore. |
@@ -93,17 +103,18 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | `DefaultToggleKey` | `Q` | Starting lock key |
 | `GamepadToggleKey` | `ButtonR3` | Always-bound gamepad toggle |
 | `InputSuppressSeconds` | `0.2` | Ignore toggle right after rebinding |
-| `PivotHeight` | `1.7` | Camera pivot height above your root |
+| `PivotHeight` | `1.7` | Third-person camera pivot height above your root |
 | `TargetFocusHeight` | `1.2` | Fallback aim height above target root when there is no `Head` part |
-| `ShoulderOffset` | `2.2` | Right-shoulder camera offset (studs) |
-| `CameraLift` | `0.6` | Extra camera height (studs) |
-| `MinBoom` / `BaseBoom` / `BoomPerStud` / `MaxBoom` | `9` / `9.5` / `0.09` / `16` | Camera distance behind the player: `clamp(BaseBoom + distance * BoomPerStud, MinBoom, MaxBoom)` |
+| `ShoulderOffset` | `2.2` | Third-person right-shoulder camera offset (studs) |
+| `CameraLift` | `0.6` | Third-person extra camera height (studs) |
+| `MinBoom` / `BaseBoom` / `BoomPerStud` / `MaxBoom` | `9` / `9.5` / `0.09` / `16` | Third-person camera distance behind the player: `clamp(BaseBoom + distance * BoomPerStud, MinBoom, MaxBoom)` |
+| `FirstPersonDetectDistance` | `0.8` | Locking keeps first person when your camera is this close (studs) to your eyes; first-person camera mode always counts |
 | `MarkerColor` | amber | Ring, center dot, and distance label color on the target |
 
 ## Using the source files directly in Studio
 
-1. Put `CameraLockConfig`, `CameraLockShared`, and `CameraLockGuiBuilder` into
-   `ReplicatedStorage` as ModuleScripts.
+1. Put `CameraLockConfig`, `CameraLockShared`, `CameraLockCamera`, and
+   `CameraLockGuiBuilder` into `ReplicatedStorage` as ModuleScripts.
 2. Create two BindableEvents in `ReplicatedStorage`: `CameraLockToggleRequest` and
    `CameraLockTargetRequest`.
 3. Put `CameraLockController` into `StarterPlayer.StarterPlayerScripts` as a LocalScript.
@@ -118,7 +129,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 
 `loadstring.lua`:
 
-1. Downloads the five files in `src/` from `raw.githubusercontent.com`.
+1. Downloads the six files in `src/` from `raw.githubusercontent.com`.
 2. Normalizes each file (drops the leading `--!strict`, changes `export type` to
    `type`) and points its module lookups and GUI reference at the local wrapper
    instead of `ReplicatedStorage` / `script.Parent`. It fails loudly if an expected
@@ -138,6 +149,9 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 - Body pitch uses the modern R15 `AnimationConstraint` root joint (`Attachment0.CFrame`),
   with a fallback for legacy `Motor6D` rigs (`Transform`). The root stays upright so
   walking stays stable.
+- First person is detected when you lock, from your camera mode and the camera's distance
+  to your eyes. A game with a custom third-person camera that sits within
+  `FirstPersonDetectDistance` (0.8 studs) of your eyes would be treated as first person.
 - Not verified with a real second player, team exclusion with real `Teams` members in a
   live server, gamepad hardware, touch drag, phone layout, or legacy `Motor6D` avatars.
   Verified in solo Studio Play: build, inject, closest lock at press time (target stays
@@ -145,6 +159,13 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   walking, walls, drag, collapse/expand, release/restore, the **Avoid teammates** button
   (ON/OFF state and colors, lobby list refresh, lock stays active across toggles while
   locked on a non-teammate), and reloading (old panel replaced, one toggle binding).
+  First person was verified in solo Studio Play: locking in forced first-person camera
+  mode and in the classic camera zoomed all the way in keeps the camera at the eyes,
+  aims at the target's head, hides the character (a held Tool stays visible), and
+  restores first person on release; the lock stays first person across a target switch
+  and a walk; a third-person lock stays third person at close zoom (2 studs); switching
+  camera mode while locked switches the view (forced first person and back) and releases
+  cleanly; a non-zero `Humanoid.CameraOffset` is respected; `Q` locks and releases.
   Teammate rules were checked only with mock team objects (`isTeammate`), not real
   players. The loader was run locally against the final sources with a mock in place of
   `game:HttpGet`: the assembled bundle compiled. Those same sources passed the solo
