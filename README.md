@@ -28,12 +28,14 @@ bundle in memory, and runs it in the current game.
 ## What it does
 
 - **No max distance.** Any living target in the game can be locked, no matter how far.
-- **Closest target by default.** Locking follows the closest living player and switches
-  when another player becomes closer.
+- **Closest target by default, then fixed.** Locking picks the closest living player and
+  stays on that player until you release the lock (press the key again or click the lock
+  button). The camera does not switch to someone else when you get closer to another
+  player.
 - **Clickable lobby list.** The panel shows every other player's display name (plus
-  tagged NPCs when enabled). Click a name to lock that player instead. The pick stays
-  until you release the lock. Teammates and players who are still loading are shown
-  greyed out and cannot be locked.
+  tagged NPCs when enabled). Click a name to lock that player instead. While locked, a
+  click switches the lock to that player. The pick stays until you release the lock.
+  Teammates and players who are still loading are shown greyed out and cannot be locked.
 - **Exact head tracking, no delay.** The camera is updated every render frame straight
   from the current positions and always aims at the target's `Head` part. There is no
   smoothing or turn-speed cap.
@@ -41,7 +43,7 @@ bundle in memory, and runs it in the current game.
   visible body pitches up or down (clamped to ±80°) so it aims at the target's head on
   both planes while movement stays stable.
 - **The camera clips through walls.** There are no collision checks or pull-in.
-- **No wheel / swipe switching.** Only the closest target or the list pick is used.
+- **No wheel / swipe switching.** The target only changes when you click a name in the list.
 - **Movable tab + collapse button.** Drag the `CAMERA LOCK` title bar with mouse or
   touch. The `-` button collapses the panel to just the title row (`+` expands it).
   The panel stays inside the screen.
@@ -54,7 +56,7 @@ bundle in memory, and runs it in the current game.
 | Action | Input |
 |---|---|
 | Lock / release | `Q` (default), gamepad `R3`, or the on-screen `LOCK ON` / `RELEASE LOCK` button |
-| Pick a target | Click a name in the lobby list (locks that player; release to return to closest) |
+| Pick a target | Click a name in the lobby list (locks that player, or switches the current lock to that player; release to start from the closest again) |
 | Change toggle key | Click the key button (`Q`), then press any key. `Esc`, gamepad `B`, or clicking it again cancels. |
 | Move the panel | Drag the title bar |
 | Collapse / expand | Click `-` / `+` in the title bar |
@@ -131,9 +133,10 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   walking stays stable.
 - Not verified with a real second player, teams in a live server, gamepad hardware,
   touch drag, phone layout, or legacy `Motor6D` avatars. Verified in solo Studio Play:
-  build, auto-inject, closest lock (re-checked every 0.1 s), manual list pick, exact
-  head aim, body pitch, walking, walls, drag, collapse/expand, release/restore, and
-  reloading (old panel replaced, one toggle binding). The loader was verified in Studio
-  Edit with a local file shim in place of `game:HttpGet`: it assembled the final sources
-  into a bundle that compiled, and those same sources passed the solo Studio Play checks.
-  Fetching from GitHub and running through a real executor were not tested.
+  build, auto-inject, closest lock at press time (target stays fixed until release), list
+  pick and switch while locked, exact head aim, body pitch, walking, walls, drag,
+  collapse/expand, release/restore, and reloading (old panel replaced, one toggle
+  binding). The loader was verified in Studio Edit with a local file shim in place of
+  `game:HttpGet`: it assembled the final sources into a bundle that compiled, and those
+  same sources passed the solo Studio Play checks. Fetching from GitHub and running
+  through a real executor were not tested.
