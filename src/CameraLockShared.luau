@@ -7,7 +7,7 @@
 	A lobby member is either another player (always listed, even while loading or defeated)
 	or a tagged model when Config.IncludeTaggedTargets is true. A member is "ready"
 	when it can currently be locked: alive, with a Humanoid and root part, and (for players)
-	not a teammate.
+	not a teammate while teammate avoidance is on.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -70,7 +70,8 @@ function Shared.getDisplayName(targetPlayer: Player?, humanoid: Humanoid?, chara
 	return "Target"
 end
 
-function Shared.getLobbyMembers(localPlayer: Player): { LobbyMember }
+function Shared.getLobbyMembers(localPlayer: Player, excludeTeammates: boolean?): { LobbyMember }
+	local skipTeammates = if excludeTeammates == nil then Config.ExcludeTeammates else excludeTeammates
 	local members: { LobbyMember } = {}
 	local seen: { [Model]: boolean } = {}
 
@@ -82,7 +83,7 @@ function Shared.getLobbyMembers(localPlayer: Player): { LobbyMember }
 			end
 			local humanoid = if character ~= nil then Shared.getHumanoid(character) else nil
 			local root = if character ~= nil then Shared.getRoot(character) else nil
-			local teammate = Shared.isTeammate(localPlayer, otherPlayer, Config.ExcludeTeammates)
+			local teammate = Shared.isTeammate(localPlayer, otherPlayer, skipTeammates)
 			local ready = not teammate and character ~= nil and humanoid ~= nil and root ~= nil and humanoid.Health > 0
 			if character ~= nil then
 				seen[character] = true
