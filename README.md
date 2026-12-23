@@ -35,7 +35,13 @@ bundle in memory, and runs it in the current game.
 - **Clickable lobby list.** The panel shows every other player's display name (plus
   tagged NPCs when enabled). Click a name to lock that player instead. While locked, a
   click switches the lock to that player. The pick stays until you release the lock.
-  Teammates and players who are still loading are shown greyed out and cannot be locked.
+  Players who are still loading are shown greyed out and cannot be locked.
+- **Avoid teammates toggle.** The panel has an **Avoid teammates** button that switches
+  between `ON` (default) and `OFF`. While ON, players on your Team are never picked by the
+  lock key, show `Name (team)` greyed out in the list, and clicking their row shows
+  "Cannot lock: teammate". Turning it ON while locked on a teammate releases the lock
+  ("Lock released: teammate"). While OFF, teammates appear as normal rows and can be
+  locked like anyone else. The starting state comes from `ExcludeTeammates` in the config.
 - **Exact head tracking, no delay.** The camera is updated every render frame straight
   from the current positions and always aims at the target's `Head` part. There is no
   smoothing or turn-speed cap.
@@ -57,6 +63,7 @@ bundle in memory, and runs it in the current game.
 |---|---|
 | Lock / release | `Q` (default), gamepad `R3`, or the on-screen `LOCK ON` / `RELEASE LOCK` button |
 | Pick a target | Click a name in the lobby list (locks that player, or switches the current lock to that player; release to start from the closest again) |
+| Avoid teammates | Click the `ON` / `OFF` button next to **Avoid teammates** (`ON` skips players on your Team; default `ON`) |
 | Change toggle key | Click the key button (`Q`), then press any key. `Esc`, gamepad `B`, or clicking it again cancels. |
 | Move the panel | Drag the title bar |
 | Collapse / expand | Click `-` / `+` in the title bar |
@@ -72,7 +79,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | `src/CameraLockConfig.luau` | ModuleScript: all tunable settings. |
 | `src/CameraLockShared.luau` | ModuleScript: lobby membership, display-name, and teammate rules shared by the GUI list and the controller. |
 | `src/CameraLockGuiBuilder.luau` | ModuleScript: builds the `CameraLockGui` ScreenGui hierarchy in code. |
-| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list, keybind capture, on-screen toggle button. |
+| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list, avoid-teammates toggle, keybind capture, on-screen lock button. |
 | `src/CameraLockController.luau` | LocalScript: input binding, target selection, camera, body turn, marker, release/restore. |
 
 ## Settings (`src/CameraLockConfig.luau`)
@@ -81,7 +88,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 |---|---|---|
 | `TargetTag` | `"CameraLockTarget"` | CollectionService tag used for extra NPC targets |
 | `IncludeTaggedTargets` | `true` | Also allow models with `TargetTag` (with a Humanoid) as targets. Set to `false` for players only. |
-| `ExcludeTeammates` | `true` | Skip players on your Team (only when both players have a team) |
+| `ExcludeTeammates` | `true` | Starting state of the panel's **Avoid teammates** toggle (`ON` skips players on your Team when both players have one) |
 | `NoticeDuration` | `3` | Seconds a status notice stays before clearing |
 | `DefaultToggleKey` | `Q` | Starting lock key |
 | `GamepadToggleKey` | `ButtonR3` | Always-bound gamepad toggle |
@@ -131,12 +138,15 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 - Body pitch uses the modern R15 `AnimationConstraint` root joint (`Attachment0.CFrame`),
   with a fallback for legacy `Motor6D` rigs (`Transform`). The root stays upright so
   walking stays stable.
-- Not verified with a real second player, teams in a live server, gamepad hardware,
-  touch drag, phone layout, or legacy `Motor6D` avatars. Verified in solo Studio Play:
-  build, auto-inject, closest lock at press time (target stays fixed until release), list
-  pick and switch while locked, exact head aim, body pitch, walking, walls, drag,
-  collapse/expand, release/restore, and reloading (old panel replaced, one toggle
-  binding). The loader was verified in Studio Edit with a local file shim in place of
-  `game:HttpGet`: it assembled the final sources into a bundle that compiled, and those
-  same sources passed the solo Studio Play checks. Fetching from GitHub and running
-  through a real executor were not tested.
+- Not verified with a real second player, team exclusion with real `Teams` members in a
+  live server, gamepad hardware, touch drag, phone layout, or legacy `Motor6D` avatars.
+  Verified in solo Studio Play: build, inject, closest lock at press time (target stays
+  fixed until release), list pick and switch while locked, exact head aim, body pitch,
+  walking, walls, drag, collapse/expand, release/restore, the **Avoid teammates** button
+  (ON/OFF state and colors, lobby list refresh, lock stays active across toggles while
+  locked on a non-teammate), and reloading (old panel replaced, one toggle binding).
+  Teammate rules were checked only with mock team objects (`isTeammate`), not real
+  players. The loader was run locally against the final sources with a mock in place of
+  `game:HttpGet`: the assembled bundle compiled. Those same sources passed the solo
+  Studio Play checks. Fetching from GitHub and running through a real executor were not
+  tested.
