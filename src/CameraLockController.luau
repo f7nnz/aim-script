@@ -1,15 +1,9 @@
 --!strict
 --[[
 	CameraLockController (LocalScript) - StarterPlayer.StarterPlayerScripts.CameraLockController
-	Runs dormant on join. The GUI's "Inject Script" button sets CameraLockGui.InjectRequested,
-	which starts the controller and binds its inputs. Owns input binding, target selection,
-	camera, marker, and release/cleanup logic.
-
-	Target rules: locking picks the closest living target and keeps it until the lock is
-	released. A click on a lobby name switches to that target, and that pick also stays until
-	release. There is no range limit. The camera passes through walls, aims at the target's head
-	every frame without smoothing, and the character turns toward the head on both the
-	horizontal and vertical planes.
+	Dormant until CameraLockGui.InjectRequested. Owns input binding, target selection, camera,
+	marker, and release. Locking keeps the closest living target (or a clicked lobby row) until
+	release; the "Avoid teammates" toggle skips players on the local player's Team.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -48,7 +42,7 @@ if not lockedTargetValueInstance or not lockedTargetValueInstance:IsA("ObjectVal
 end
 local lockedTargetValue: ObjectValue = lockedTargetValueInstance
 
--- Constants ------------------------------------------------------------------
+-- Constants
 local ACTION_TOGGLE = "CameraLock.Toggle"
 local RENDER_BINDING = "CameraLock.Render"
 local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 1
@@ -57,7 +51,7 @@ local UP = Vector3.new(0, 1, 0)
 local EPSILON = 1e-3
 local MAX_TURN_PITCH = math.rad(80)
 
--- Types ----------------------------------------------------------------------
+-- Types
 type TargetInfo = {
 	character: Model,
 	humanoid: Humanoid,
@@ -81,7 +75,7 @@ type SavedState = {
 	bodyTilt: BodyTilt?,
 }
 
--- State ----------------------------------------------------------------------
+-- State
 local lockActive = false
 local lockedCharacter: Model? = nil
 local lockedHumanoid: Humanoid? = nil
@@ -99,11 +93,12 @@ local lastPublishedDistance = -1
 local markerUpdateTimer = 0
 local suppressUntil = 0
 local toggleKeyCode: Enum.KeyCode = Config.DefaultToggleKey
+local excludeTeammates: boolean = Config.ExcludeTeammates
 local captureWasActive = false
 local injected = false
 local noticeToken = 0
 
--- Pure helpers ---------------------------------------------------------------
+-- Pure helpers
 local function parseKeyCode(name: string): Enum.KeyCode?
 	local ok, value = pcall(function()
 		return (Enum.KeyCode :: any)[name]
@@ -199,7 +194,7 @@ local function disconnectAll(connections: { RBXScriptConnection })
 	table.clear(connections)
 end
 
--- Target selection -----------------------------------------------------------
+-- Target selection
 local function getTargetHeadPosition(target: TargetInfo): Vector3
 	local head = target.character:FindFirstChild("Head")
 	if head ~= nil and head:IsA("BasePart") then
@@ -229,7 +224,7 @@ end
 
 local function gatherTargets(localCharacter: Model, localRoot: BasePart): { TargetInfo }
 	local targets: { TargetInfo } = {}
-	for _, member in Shared.getLobbyMembers(player) do
+	for _, member in Shared.getLobbyMembers(player, excludeTeammates) do
 		local character = member.character
 		local humanoid = member.humanoid
 		local root = member.root
@@ -261,8 +256,7 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 	if requested == nil then
 		return nil, "Cannot lock: target unavailable"
 	end
-	-- Real players are sent as Player objects (the GUI lists every player in the lobby);
-	-- tagged models are sent as their own Model.
+	-- Real players arrive as Player objects; tagged NPCs arrive as their Model.
 	if requested:IsA("Player") then
 		if requested == player then
 			return nil, "Cannot lock: that is you"
@@ -270,7 +264,7 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 		if requested.Parent ~= Players then
 			return nil, "Cannot lock: target left"
 		end
-		if Shared.isTeammate(player, requested, Config.ExcludeTeammates) then
+		if Shared.isTeammate(player, requested, excludeTeammates) then
 			return nil, "Cannot lock: teammate"
 		end
 		local character = requested.Character
@@ -311,7 +305,7 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 			if targetPlayer.Parent ~= Players then
 				return nil, "Cannot lock: target left"
 			end
-			if Shared.isTeammate(player, targetPlayer, Config.ExcludeTeammates) then
+			if Shared.isTeammate(player, targetPlayer, excludeTeammates) then
 				return nil, "Cannot lock: teammate"
 			end
 			if targetPlayer.Character ~= requested then
@@ -349,7 +343,7 @@ local function getTargetInvalidReason(target: TargetInfo): string?
 		if target.player.Character ~= target.character then
 			return "Lock released: target lost"
 		end
-		if Shared.isTeammate(player, target.player, Config.ExcludeTeammates) then
+		if Shared.isTeammate(player, target.player, excludeTeammates) then
 			return "Lock released: teammate"
 		end
 	elseif not Config.IncludeTaggedTargets or not CollectionService:HasTag(target.character, Config.TargetTag) then
@@ -358,7 +352,7 @@ local function getTargetInvalidReason(target: TargetInfo): string?
 	return nil
 end
 
--- Marker ---------------------------------------------------------------------
+-- Marker
 local function destroyMarker()
 	if markerBillboard ~= nil then
 		markerBillboard:Destroy()
@@ -438,7 +432,7 @@ local function createMarker(target: TargetInfo, worldDistance: number)
 	markerDistanceLabel = distanceLabel
 end
 
--- Lock lifecycle -------------------------------------------------------------
+-- Lock lifecycle
 local function setNotice(noticeText: string?)
 	local text = noticeText or ""
 	noticeToken += 1
@@ -720,7 +714,7 @@ local function handleTargetRequest(requestedTarget: Instance?)
 	end
 end
 
--- Input ----------------------------------------------------------------------
+-- Input
 local function isInputBlocked(): boolean
 	if os.clock() < suppressUntil then
 		return true
@@ -759,6 +753,14 @@ local function readToggleKeyFromGui(): Enum.KeyCode
 	return Config.DefaultToggleKey
 end
 
+local function readExcludeTeammatesFromGui(): boolean
+	local raw = gui:GetAttribute("ExcludeTeammates")
+	if type(raw) == "boolean" then
+		return raw
+	end
+	return Config.ExcludeTeammates
+end
+
 local function shutdown()
 	if lockActive then
 		stopLock(nil)
@@ -780,6 +782,7 @@ local function startInjected()
 	lockedTargetValue.Value = nil
 
 	applyToggleKey(readToggleKeyFromGui())
+	excludeTeammates = readExcludeTeammatesFromGui()
 
 	captureWasActive = gui:GetAttribute("CapturingKey") == true
 	table.insert(injectConnections, gui:GetAttributeChangedSignal("CapturingKey"):Connect(function()
@@ -795,6 +798,20 @@ local function startInjected()
 			applyToggleKey(parsed)
 		end
 		suppressUntil = os.clock() + Config.InputSuppressSeconds
+	end))
+	table.insert(injectConnections, gui:GetAttributeChangedSignal("ExcludeTeammates"):Connect(function()
+		local value = readExcludeTeammatesFromGui()
+		if value == excludeTeammates then
+			return
+		end
+		excludeTeammates = value
+		if not excludeTeammates or not lockActive then
+			return
+		end
+		local target = currentTarget
+		if target ~= nil and target.player ~= nil and Shared.isTeammate(player, target.player, true) then
+			stopLock("Lock released: teammate")
+		end
 	end))
 	table.insert(injectConnections, toggleRequest.Event:Connect(function()
 		if UserInputService:GetFocusedTextBox() ~= nil then
