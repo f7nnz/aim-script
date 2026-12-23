@@ -52,6 +52,7 @@ local ACTION_TOGGLE = "CameraLock.Toggle"
 local RENDER_BINDING = "CameraLock.Render"
 local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 1
 local UPDATE_INTERVAL = 0.1
+local AUTO_SWITCH_INTERVAL = 0.1
 local UP = Vector3.new(0, 1, 0)
 local EPSILON = 1e-3
 local MAX_TURN_PITCH = math.rad(80)
@@ -97,6 +98,7 @@ local markerDistanceLabel: TextLabel? = nil
 local currentWorldDistance = 0
 local lastPublishedDistance = -1
 local markerUpdateTimer = 0
+local autoSwitchTimer = 0
 local suppressUntil = 0
 local toggleKeyCode: Enum.KeyCode = Config.DefaultToggleKey
 local captureWasActive = false
@@ -262,7 +264,7 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 		return nil, "Cannot lock: target unavailable"
 	end
 	-- Real players are sent as Player objects (the GUI lists every player in the lobby);
-	-- tagged dummies are sent as their Model.
+	-- tagged models are sent as their own Model.
 	if requested:IsA("Player") then
 		if requested == player then
 			return nil, "Cannot lock: that is you"
@@ -514,6 +516,7 @@ local function stopLock(noticeText: string?)
 	lockedRoot = nil
 	currentTarget = nil
 	markerUpdateTimer = 0
+	autoSwitchTimer = 0
 	currentWorldDistance = 0
 	publishLockedState(noticeText)
 end
@@ -549,6 +552,7 @@ local function adoptTarget(target: TargetInfo, keepAuto: boolean)
 		autoMode = false
 	end
 	markerUpdateTimer = 0
+	autoSwitchTimer = 0
 	currentWorldDistance = target.worldDistance
 	bindTargetConnections(target)
 	createMarker(target, target.worldDistance)
@@ -579,12 +583,18 @@ local function onRenderStep(deltaTime: number)
 	end
 
 	local worldDistance = (target.root.Position - localRoot.Position).Magnitude
-	if autoMode then
-		local closest = findClosestTarget(localCharacter, localRoot)
-		if closest ~= nil and closest.character ~= target.character and closest.worldDistance < worldDistance - EPSILON then
-			adoptTarget(closest, true)
-			target = closest
-			worldDistance = target.worldDistance
+	-- Re-check the closest target a few times per second instead of every frame:
+	-- findClosestTarget rebuilds and sorts the whole lobby member list.
+	autoSwitchTimer += math.max(deltaTime, 0)
+	if autoSwitchTimer >= AUTO_SWITCH_INTERVAL then
+		autoSwitchTimer = 0
+		if autoMode then
+			local closest = findClosestTarget(localCharacter, localRoot)
+			if closest ~= nil and closest.character ~= target.character and closest.worldDistance < worldDistance - EPSILON then
+				adoptTarget(closest, true)
+				target = closest
+				worldDistance = target.worldDistance
+			end
 		end
 	end
 	currentWorldDistance = worldDistance
@@ -674,6 +684,7 @@ local function startLock(explicitTarget: TargetInfo?)
 	currentTarget = chosen
 	currentWorldDistance = chosen.worldDistance
 	markerUpdateTimer = 0
+	autoSwitchTimer = 0
 	lastPublishedDistance = -1
 	setNotice("")
 
