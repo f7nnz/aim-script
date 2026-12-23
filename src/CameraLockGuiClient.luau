@@ -1,9 +1,10 @@
 --!strict
 --[[
 	CameraLockGuiClient (LocalScript) - StarterGui.CameraLockGui.CameraLockGuiClient
-	Owns the movable, collapsible panel, the lobby target list, keybind capture, and the
-	on-screen toggle button. Controller state is read from ScreenGui attributes and the
-	LockedTarget ObjectValue; requests go through ReplicatedStorage bindable events.
+	Owns the movable, collapsible panel, the lobby target list, the avoid-teammates toggle,
+	keybind capture, and the on-screen lock button. Controller state is read from ScreenGui
+	attributes and the LockedTarget ObjectValue; requests go through ReplicatedStorage
+	bindable events.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -49,6 +50,8 @@ local subtitle = requireChild(injectorPanel, "Subtitle", "TextLabel") :: TextLab
 local injectButton = requireChild(injectorPanel, "InjectButton", "TextButton") :: TextButton
 local keyRow = requireChild(injectorPanel, "KeyRow", "Frame") :: Frame
 local keybindButton = requireChild(keyRow, "KeybindButton", "TextButton") :: TextButton
+local teamRow = requireChild(injectorPanel, "TeamRow", "Frame") :: Frame
+local teamToggleButton = requireChild(teamRow, "TeamToggleButton", "TextButton") :: TextButton
 local statusLabel = requireChild(injectorPanel, "StatusLabel", "TextLabel") :: TextLabel
 local lobbySection = requireChild(injectorPanel, "LobbySection", "Frame") :: Frame
 local playerList = requireChild(lobbySection, "PlayerList", "ScrollingFrame") :: ScrollingFrame
@@ -56,7 +59,7 @@ local listLayout = playerList:FindFirstChildOfClass("UIListLayout")
 local lockButton = requireChild(gui, "LockButton", "TextButton") :: TextButton
 local lockedTargetValue = requireChild(gui, "LockedTarget", "ObjectValue") :: ObjectValue
 
-local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, statusLabel, lobbySection }
+local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, teamRow, statusLabel, lobbySection }
 
 -- Palette tokens (kept in sync with the authored StarterGui properties).
 local COLOR_ACCENT = Color3.fromRGB(255, 190, 80)
@@ -102,6 +105,14 @@ local function getBooleanAttribute(instance: Instance, name: string): boolean
 	return instance:GetAttribute(name) == true
 end
 
+local function getExcludeTeammates(): boolean
+	local value = gui:GetAttribute("ExcludeTeammates")
+	if type(value) == "boolean" then
+		return value
+	end
+	return Config.ExcludeTeammates
+end
+
 local function updateLobbyHighlight()
 	local lockedModel = lockedTargetValue.Value
 	local locked = getBooleanAttribute(gui, "Locked")
@@ -132,6 +143,11 @@ local function render()
 
 	keybindButton.Text = if capturing then "Press a key..." else toggleKey
 	keybindButton.TextColor3 = if capturing then COLOR_ACCENT else COLOR_PRIMARY
+
+	local excludeTeammates = getExcludeTeammates()
+	teamToggleButton.Text = if excludeTeammates then "ON" else "OFF"
+	teamToggleButton.BackgroundColor3 = if excludeTeammates then COLOR_ACCENT else COLOR_BUTTON
+	teamToggleButton.TextColor3 = if excludeTeammates then COLOR_DARK_TEXT else COLOR_PRIMARY
 
 	injectButton.Text = if injected then "Script Active" else "Inject Script"
 	injectButton.Active = not injected
@@ -201,7 +217,7 @@ local function refreshLobby()
 		end
 	end
 
-	local members = Shared.getLobbyMembers(localPlayer)
+	local members = Shared.getLobbyMembers(localPlayer, getExcludeTeammates())
 	if #members == 0 then
 		local emptyLabel = Instance.new("TextLabel")
 		emptyLabel.Name = "EmptyLabel"
@@ -380,6 +396,7 @@ local function reclampPanelSoon()
 end
 
 gui:SetAttribute("ToggleKey", Config.DefaultToggleKey.Name)
+gui:SetAttribute("ExcludeTeammates", Config.ExcludeTeammates)
 gui:SetAttribute("CapturingKey", false)
 gui:SetAttribute("InjectRequested", false)
 gui:SetAttribute("Injected", false)
@@ -389,11 +406,14 @@ gui:SetAttribute("TargetDistance", 0)
 gui:SetAttribute("Notice", "")
 lockedTargetValue.Value = nil
 
-for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey" } do
+for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey", "ExcludeTeammates" } do
 	table.insert(connections, gui:GetAttributeChangedSignal(attributeName):Connect(function()
 		render()
 	end))
 end
+table.insert(connections, gui:GetAttributeChangedSignal("ExcludeTeammates"):Connect(function()
+	refreshLobby()
+end))
 table.insert(connections, lockedTargetValue:GetPropertyChangedSignal("Value"):Connect(function()
 	updateLobbyHighlight()
 end))
@@ -403,6 +423,10 @@ table.insert(connections, injectButton.Activated:Connect(function()
 		return
 	end
 	gui:SetAttribute("InjectRequested", true)
+end))
+
+table.insert(connections, teamToggleButton.Activated:Connect(function()
+	gui:SetAttribute("ExcludeTeammates", not getExcludeTeammates())
 end))
 
 table.insert(connections, lockButton.Activated:Connect(function()
