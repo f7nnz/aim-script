@@ -5,10 +5,11 @@
 	which starts the controller and binds its inputs. Owns input binding, target selection,
 	camera, marker, and release/cleanup logic.
 
-	Target rules: auto lock follows the closest living target; a click on a lobby name locks
-	that target instead. There is no range limit. The camera passes through walls, aims at the
-	target's head every frame without smoothing, and the character turns toward the head on
-	both the horizontal and vertical planes.
+	Target rules: locking picks the closest living target and keeps it until the lock is
+	released. A click on a lobby name switches to that target, and that pick also stays until
+	release. There is no range limit. The camera passes through walls, aims at the target's head
+	every frame without smoothing, and the character turns toward the head on both the
+	horizontal and vertical planes.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -52,7 +53,6 @@ local ACTION_TOGGLE = "CameraLock.Toggle"
 local RENDER_BINDING = "CameraLock.Render"
 local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 1
 local UPDATE_INTERVAL = 0.1
-local AUTO_SWITCH_INTERVAL = 0.1
 local UP = Vector3.new(0, 1, 0)
 local EPSILON = 1e-3
 local MAX_TURN_PITCH = math.rad(80)
@@ -83,7 +83,6 @@ type SavedState = {
 
 -- State ----------------------------------------------------------------------
 local lockActive = false
-local autoMode = false -- true: follow the closest target; false: target picked from the lobby list
 local lockedCharacter: Model? = nil
 local lockedHumanoid: Humanoid? = nil
 local lockedRoot: BasePart? = nil
@@ -98,7 +97,6 @@ local markerDistanceLabel: TextLabel? = nil
 local currentWorldDistance = 0
 local lastPublishedDistance = -1
 local markerUpdateTimer = 0
-local autoSwitchTimer = 0
 local suppressUntil = 0
 local toggleKeyCode: Enum.KeyCode = Config.DefaultToggleKey
 local captureWasActive = false
@@ -480,7 +478,6 @@ local function stopLock(noticeText: string?)
 		return
 	end
 	lockActive = false
-	autoMode = false
 	if renderBound then
 		renderBound = false
 		RunService:UnbindFromRenderStep(RENDER_BINDING)
@@ -516,7 +513,6 @@ local function stopLock(noticeText: string?)
 	lockedRoot = nil
 	currentTarget = nil
 	markerUpdateTimer = 0
-	autoSwitchTimer = 0
 	currentWorldDistance = 0
 	publishLockedState(noticeText)
 end
@@ -546,13 +542,9 @@ local function bindTargetConnections(target: TargetInfo)
 	end
 end
 
-local function adoptTarget(target: TargetInfo, keepAuto: boolean)
+local function adoptTarget(target: TargetInfo)
 	currentTarget = target
-	if not keepAuto then
-		autoMode = false
-	end
 	markerUpdateTimer = 0
-	autoSwitchTimer = 0
 	currentWorldDistance = target.worldDistance
 	bindTargetConnections(target)
 	createMarker(target, target.worldDistance)
@@ -582,21 +574,9 @@ local function onRenderStep(deltaTime: number)
 		return
 	end
 
+	-- The target stays fixed while locked; it only changes when the player clicks a
+	-- lobby name (adoptTarget) or the lock is released.
 	local worldDistance = (target.root.Position - localRoot.Position).Magnitude
-	-- Re-check the closest target a few times per second instead of every frame:
-	-- findClosestTarget rebuilds and sorts the whole lobby member list.
-	autoSwitchTimer += math.max(deltaTime, 0)
-	if autoSwitchTimer >= AUTO_SWITCH_INTERVAL then
-		autoSwitchTimer = 0
-		if autoMode then
-			local closest = findClosestTarget(localCharacter, localRoot)
-			if closest ~= nil and closest.character ~= target.character and closest.worldDistance < worldDistance - EPSILON then
-				adoptTarget(closest, true)
-				target = closest
-				worldDistance = target.worldDistance
-			end
-		end
-	end
 	currentWorldDistance = worldDistance
 
 	-- Camera: computed from the current positions every frame, with no smoothing.
@@ -666,7 +646,6 @@ local function startLock(explicitTarget: TargetInfo?)
 		return
 	end
 	local target = explicitTarget
-	local manual = target ~= nil
 	if target == nil then
 		target = findClosestTarget(localCharacter, localRoot)
 	end
@@ -677,14 +656,12 @@ local function startLock(explicitTarget: TargetInfo?)
 	local chosen: TargetInfo = target
 
 	lockActive = true
-	autoMode = not manual
 	lockedCharacter = localCharacter
 	lockedHumanoid = localHumanoid
 	lockedRoot = localRoot
 	currentTarget = chosen
 	currentWorldDistance = chosen.worldDistance
 	markerUpdateTimer = 0
-	autoSwitchTimer = 0
 	lastPublishedDistance = -1
 	setNotice("")
 
@@ -737,7 +714,7 @@ local function handleTargetRequest(requestedTarget: Instance?)
 	end
 	if lockActive then
 		setNotice("")
-		adoptTarget(target, false)
+		adoptTarget(target)
 	else
 		startLock(target)
 	end
