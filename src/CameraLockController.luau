@@ -16,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("CameraLockConfig"))
 local Shared = require(ReplicatedStorage:WaitForChild("CameraLockShared"))
+local CameraRig = require(ReplicatedStorage:WaitForChild("CameraLockCamera"))
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -47,7 +48,6 @@ local ACTION_TOGGLE = "CameraLock.Toggle"
 local RENDER_BINDING = "CameraLock.Render"
 local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 1
 local UPDATE_INTERVAL = 0.1
-local UP = Vector3.new(0, 1, 0)
 local EPSILON = 1e-3
 local MAX_TURN_PITCH = math.rad(80)
 
@@ -73,6 +73,7 @@ type SavedState = {
 	autoRotate: boolean,
 	humanoid: Humanoid,
 	bodyTilt: BodyTilt?,
+	firstPerson: boolean,
 }
 
 -- State
@@ -82,6 +83,7 @@ local lockedHumanoid: Humanoid? = nil
 local lockedRoot: BasePart? = nil
 local currentTarget: TargetInfo? = nil
 local savedState: SavedState? = nil
+local lockFirstPerson = false
 local sessionConnections: { RBXScriptConnection } = {}
 local targetConnections: { RBXScriptConnection } = {}
 local injectConnections: { RBXScriptConnection } = {}
@@ -479,6 +481,7 @@ local function stopLock(noticeText: string?)
 	disconnectAll(sessionConnections)
 	disconnectAll(targetConnections)
 	destroyMarker()
+	CameraRig.showCharacter()
 
 	local state = savedState
 	savedState = nil
@@ -502,6 +505,7 @@ local function stopLock(noticeText: string?)
 		end
 	end
 
+	lockFirstPerson = false
 	lockedCharacter = nil
 	lockedHumanoid = nil
 	lockedRoot = nil
@@ -574,26 +578,10 @@ local function onRenderStep(deltaTime: number)
 	currentWorldDistance = worldDistance
 
 	-- Camera: computed from the current positions every frame, with no smoothing.
-	local pivot = localRoot.Position + Vector3.new(0, Config.PivotHeight, 0)
 	local targetHead = getTargetHeadPosition(target)
-	local flatToTarget = Vector3.new(targetHead.X - pivot.X, 0, targetHead.Z - pivot.Z)
-	local flatDistance = flatToTarget.Magnitude
-	local forward: Vector3
-	if flatDistance > 0.05 then
-		forward = flatToTarget / flatDistance
-	else
-		local cameraLook = camera.CFrame.LookVector
-		local flatLook = Vector3.new(cameraLook.X, 0, cameraLook.Z)
-		forward = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
-	end
-	local right = forward:Cross(UP)
-	local boom = math.clamp(Config.BaseBoom + worldDistance * Config.BoomPerStud, Config.MinBoom, Config.MaxBoom)
-	local cameraPos = pivot - forward * boom + right * Config.ShoulderOffset + Vector3.new(0, Config.CameraLift, 0)
-	local aimOffset = targetHead - cameraPos
-	local lookAtPoint = if aimOffset.Magnitude >= 0.1 then targetHead else cameraPos + forward
-	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(cameraPos, lookAtPoint)
-	camera.Focus = CFrame.new(targetHead)
+	local forward = if lockFirstPerson
+		then CameraRig.applyFirstPerson(camera, localHumanoid, localRoot, targetHead)
+		else CameraRig.applyThirdPerson(camera, localRoot, targetHead, worldDistance)
 
 	-- Turn the character toward the target's head. The upright root turns horizontally;
 	-- the visible body pitches through the root joint, so Humanoid movement stays stable.
@@ -659,17 +647,39 @@ local function startLock(explicitTarget: TargetInfo?)
 	lastPublishedDistance = -1
 	setNotice("")
 
+	local firstPerson = CameraRig.isFirstPerson(player, camera, localHumanoid, localRoot)
 	savedState = {
 		cameraType = camera.CameraType,
 		cameraSubject = camera.CameraSubject,
 		autoRotate = localHumanoid.AutoRotate,
 		humanoid = localHumanoid,
 		bodyTilt = findBodyTilt(localCharacter, localRoot),
+		firstPerson = firstPerson,
 	}
+	lockFirstPerson = firstPerson
+	if firstPerson then
+		CameraRig.hideCharacter(localCharacter)
+	end
 	camera.CameraType = Enum.CameraType.Scriptable
 	localHumanoid.AutoRotate = false
 
 	disconnectAll(sessionConnections)
+	table.insert(sessionConnections, player:GetPropertyChangedSignal("CameraMode"):Connect(function()
+		local state = savedState
+		if not lockActive or state == nil then
+			return
+		end
+		local wantFirstPerson = state.firstPerson or player.CameraMode == Enum.CameraMode.LockFirstPerson
+		if wantFirstPerson == lockFirstPerson then
+			return
+		end
+		lockFirstPerson = wantFirstPerson
+		if wantFirstPerson then
+			CameraRig.hideCharacter(localCharacter)
+		else
+			CameraRig.showCharacter()
+		end
+	end))
 	table.insert(sessionConnections, localHumanoid.Died:Connect(function()
 		if lockActive and lockedHumanoid == localHumanoid then
 			stopLock("Lock released: character defeated")
