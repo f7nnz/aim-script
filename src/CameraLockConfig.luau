@@ -26,6 +26,9 @@ export type CameraLockConfig = {
 	BoomPerStud: number,
 	MaxBoom: number,
 
+	-- First person
+	FirstPersonDetectDistance: number,
+
 	-- Target marker
 	MarkerColor: Color3,
 }
@@ -51,6 +54,9 @@ local CameraLockConfig: CameraLockConfig = table.freeze({
 	BaseBoom = 9.5,                 -- framing distance at zero separation
 	BoomPerStud = 0.09,             -- extra boom per stud of player-target distance
 	MaxBoom = 16.0,                 -- furthest framing distance behind the player
+
+	-- First person -------------------------------------------------------------
+	FirstPersonDetectDistance = 0.8, -- camera-to-eye distance (studs) that counts as first person when locking
 
 	-- Target marker ----------------------------------------------------------
 	MarkerColor = Color3.fromRGB(255, 196, 84),
