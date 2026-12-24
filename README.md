@@ -16,11 +16,12 @@ loader from a URL:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/f7nnz/aim-script/main/loadstring.lua"))()
 ```
 
-`loadstring.lua` downloads the six scripts in [`src/`](src), assembles them into one
+`loadstring.lua` downloads the seven scripts in [`src/`](src), assembles them into one
 bundle in memory, and runs it in the current game.
 
 - Needs an executor that provides `loadstring` and `game:HttpGet`.
-- Run it again to reload: the old panel is removed and the fresh copy is used.
+- Run it again to reload: the old panel is removed, an active lock is released, the old
+  glass panes are cleared, and the fresh copy is used.
 - No setup in the game is needed. Targets are the real players in the lobby.
 - To change settings, edit `src/CameraLockConfig.luau` (on GitHub or in your fork);
   the next run picks them up.
@@ -28,20 +29,34 @@ bundle in memory, and runs it in the current game.
 ## What it does
 
 - **No max distance.** Any living target in the game can be locked, no matter how far.
-- **Closest target by default, then fixed.** Locking picks the closest living player and
-  stays on that player until you release the lock (press the key again or click the lock
-  button). The camera does not switch to someone else when you get closer to another
-  player.
+- **Closest target by default, then fixed.** Locking picks the closest living player (or
+  tagged NPC) that is not avoided and stays on that target until you release the lock
+  (press the key again or click the lock button). The camera does not switch to someone
+  else when you get closer to another target.
 - **Clickable lobby list.** The panel shows every other player's display name (plus
-  tagged NPCs when enabled). Click a name to lock that player instead. While locked, a
-  click switches the lock to that player. The pick stays until you release the lock.
-  Players who are still loading are shown greyed out and cannot be locked.
+  tagged NPCs when enabled). Click a name to lock that target instead. While locked, a
+  click switches the lock to that target. The pick stays until you release the lock.
+  Targets who are still loading are shown greyed out and cannot be locked.
+- **Right-click to avoid.** Right-click a name in the lobby list to toggle a manual avoid
+  for that person. The row shows `Name  (avoided)` with a red-tinted style. An avoided
+  target is never picked by the lock key, clicking the row shows "Cannot lock: avoided",
+  and right-clicking the row of the locked target releases the lock ("Lock released:
+  avoided"). This works in addition to the **Avoid teammates** toggle, for players and
+  tagged NPCs alike. Right-click the row again to remove the avoid. The avoid list is
+  session-only: it is cleared when the script reloads and when a player leaves.
 - **Avoid teammates toggle.** The panel has an **Avoid teammates** button that switches
   between `ON` (default) and `OFF`. While ON, players on your Team are never picked by the
   lock key, show `Name (team)` greyed out in the list, and clicking their row shows
   "Cannot lock: teammate". Turning it ON while locked on a teammate releases the lock
   ("Lock released: teammate"). While OFF, teammates appear as normal rows and can be
   locked like anyone else. The starting state comes from `ExcludeTeammates` in the config.
+- **Liquid glass GUI.** The panel and the on-screen lock button are smoked glass with a
+  light top sheen, a soft rim, and rounded corners. Behind each one sits a thin
+  camera-facing `Glass` pane that bends the live scene like a lens, tinted by a
+  `Highlight`. The glass rebuilds when you collapse, expand, or drag the panel and hides
+  when its element is hidden (for example the lock button before injection). When glass
+  is turned off in the config or the graphics quality is too low to show it, the GUI
+  keeps its translucent dark background and stays readable.
 - **Works in first and third person.** Locking uses the view you are in. In third person
   the camera uses the shoulder boom framing. In first person (forced first-person camera
   mode, or zoomed all the way in with the classic camera) the camera stays at your eyes
@@ -62,16 +77,17 @@ bundle in memory, and runs it in the current game.
 - **Movable tab + collapse button.** Drag the `CAMERA LOCK` title bar with mouse or
   touch. The `-` button collapses the panel to just the title row (`+` expands it).
   The panel stays inside the screen.
-- **Release and restore.** Releasing (toggle, defeat, respawn, target death/leave, or
-  running the script again) restores the camera type/subject, character rotation, and
-  character visibility, and removes the target marker.
+- **Release and restore.** Releasing (toggle, defeat, respawn, target death/leave, target
+  avoided, or running the script again) restores the camera type/subject, character
+  rotation, and character visibility, and removes the target marker.
 
 ## Controls
 
 | Action | Input |
 |---|---|
 | Lock / release | `Q` (default), gamepad `R3`, or the on-screen `LOCK ON` / `RELEASE LOCK` button |
-| Pick a target | Click a name in the lobby list (locks that player, or switches the current lock to that player; release to start from the closest again) |
+| Pick a target | Click a name in the lobby list (locks that target, or switches the current lock to it; release to start from the closest again) |
+| Avoid / un-avoid a person | Right-click a name in the lobby list (toggles; the row shows `Name  (avoided)` in red while avoided) |
 | Avoid teammates | Click the `ON` / `OFF` button next to **Avoid teammates** (`ON` skips players on your Team; default `ON`) |
 | Change toggle key | Click the key button (`Q`), then press any key. `Esc`, gamepad `B`, or clicking it again cancels. |
 | Move the panel | Drag the title bar |
@@ -85,12 +101,13 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | File | Role |
 |---|---|
 | `loadstring.lua` | Loader to copy into an executor. Downloads `src/`, assembles the bundle in memory, and runs it. |
-| `src/CameraLockConfig.luau` | ModuleScript: all tunable settings. |
-| `src/CameraLockShared.luau` | ModuleScript: lobby membership, display-name, and teammate rules shared by the GUI list and the controller. |
+| `src/CameraLockConfig.luau` | ModuleScript: all tunable settings, including the liquid glass values. |
+| `src/CameraLockShared.luau` | ModuleScript: lobby membership, display-name, teammate rules, and the manual avoid list shared by the GUI list and the controller. |
 | `src/CameraLockCamera.luau` | ModuleScript: camera placement (third-person shoulder boom and first-person eye view) and hiding the local character in first person. |
+| `src/CameraLockLiquidGlass.luau` | ModuleScript: client-side liquid glass panes (camera-facing `Glass` parts with rounded corners and a `Highlight` tint) placed behind GUI elements. |
 | `src/CameraLockGuiBuilder.luau` | ModuleScript: builds the `CameraLockGui` ScreenGui hierarchy in code. |
-| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list, avoid-teammates toggle, keybind capture, on-screen lock button. |
-| `src/CameraLockController.luau` | LocalScript: input binding, target selection, camera, body turn, marker, release/restore. |
+| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list (left click locks, right click avoids), avoid-teammates toggle, keybind capture, on-screen lock button, glass attachment. |
+| `src/CameraLockController.luau` | LocalScript: input binding, target selection (skips teammates and avoided targets), camera, body turn, marker, release/restore. |
 
 ## Settings (`src/CameraLockConfig.luau`)
 
@@ -109,12 +126,17 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | `CameraLift` | `0.6` | Third-person extra camera height (studs) |
 | `MinBoom` / `BaseBoom` / `BoomPerStud` / `MaxBoom` | `9` / `9.5` / `0.09` / `16` | Third-person camera distance behind the player: `clamp(BaseBoom + distance * BoomPerStud, MinBoom, MaxBoom)` |
 | `FirstPersonDetectDistance` | `0.8` | Locking keeps first person when your camera is this close (studs) to your eyes; first-person camera mode always counts |
+| `GlassEnabled` | `true` | Draw the liquid glass panes behind the panel and the lock button |
+| `GlassDepth` | `2` | Studs in front of the camera where the glass panes sit |
+| `GlassTint` | `(10, 14, 24)` | `Highlight` tint color of the glass |
+| `GlassFillTransparency` | `0.66` | `Highlight` fill transparency: lower is a darker tint, `1` is no tint |
+| `GlassTransparency` | `2.0` | `Glass` material transparency; values above 1 bend light (refraction). Lower values (closer to 1) make the panes more solid and less refractive |
 | `MarkerColor` | amber | Ring, center dot, and distance label color on the target |
 
 ## Using the source files directly in Studio
 
-1. Put `CameraLockConfig`, `CameraLockShared`, `CameraLockCamera`, and
-   `CameraLockGuiBuilder` into `ReplicatedStorage` as ModuleScripts.
+1. Put `CameraLockConfig`, `CameraLockShared`, `CameraLockCamera`, `CameraLockLiquidGlass`,
+   and `CameraLockGuiBuilder` into `ReplicatedStorage` as ModuleScripts.
 2. Create two BindableEvents in `ReplicatedStorage`: `CameraLockToggleRequest` and
    `CameraLockTargetRequest`.
 3. Put `CameraLockController` into `StarterPlayer.StarterPlayerScripts` as a LocalScript.
@@ -129,7 +151,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 
 `loadstring.lua`:
 
-1. Downloads the six files in `src/` from `raw.githubusercontent.com`.
+1. Downloads the seven files in `src/` from `raw.githubusercontent.com`.
 2. Normalizes each file (drops the leading `--!strict`, changes `export type` to
    `type`) and points its module lookups and GUI reference at the local wrapper
    instead of `ReplicatedStorage` / `script.Parent`. It fails loudly if an expected
@@ -137,14 +159,26 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 3. Wraps the files as local functions, compiles the result with `loadstring`, and runs
    it as one chunk.
 4. The bundle reuses or creates the two BindableEvents in `ReplicatedStorage`
-   (client-side only), removes any previous `PlayerGui.CameraLockGui` (its `Destroying`
-   handlers release an active lock and disconnect the old GUI/controller), builds the
-   GUI with `CameraLockGuiBuilder`, and starts the GUI client and controller with
-   `InjectRequested = true`, so the panel opens as "Script Active" and ready.
+   (client-side only), removes any previous `PlayerGui.CameraLockGui` (the old
+   controller's shutdown releases an active lock and removes the old glass folder, and
+   the old GUI script stops), builds the GUI with `CameraLockGuiBuilder`, and starts the
+   GUI client and controller with `InjectRequested = true`, so the panel opens as
+   "Script Active" and ready.
 
 ## Notes and limits
 
-- Client-side only, with no server code and no data or settings saved.
+- Client-side only, with no server code and no data or settings saved. The avoid list is
+  kept in memory for the session.
+- Right-click needs a mouse or trackpad. There is no touch or gamepad control for the
+  manual avoid list (the **Avoid teammates** toggle still works with any input).
+- The liquid glass panes are `Glass` parts placed in the local player's `Workspace`
+  2 studs in front of the camera, so only you see them. They need a high graphics
+  quality level to render with refraction (Studio Play and high-quality clients);
+  on low graphics the GUI falls back to its translucent dark background. Roblox briefly
+  broke and then restored the `Glass` refraction technique in November 2026.
+- Glass follows each element's rectangle, rounded corners, size, and visibility every
+  frame. Rotated GUI elements are not supported. A hidden element's pane is detached
+  from the workspace until it is shown again.
 - The camera intentionally has no collision handling; walls can block the view.
 - Body pitch uses the modern R15 `AnimationConstraint` root joint (`Attachment0.CFrame`),
   with a fallback for legacy `Motor6D` rigs (`Transform`). The root stays upright so
@@ -152,22 +186,55 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 - First person is detected when you lock, from your camera mode and the camera's distance
   to your eyes. A game with a custom third-person camera that sits within
   `FirstPersonDetectDistance` (0.8 studs) of your eyes would be treated as first person.
+- **Liquid glass credit:** the pane technique (a `Glass` material part with
+  `Transparency > 1` and a `Highlight` tint behind the UI) is inspired by
+  ["Liquid Glass - UI Blur Is A Thing Of The Past"](https://devforum.roblox.com/t/4416219)
+  by @7eoeb and @UNIVERSECORNUCOPIA on the Roblox Developer Forum. The implementation in
+  `CameraLockLiquidGlass.luau` is original (plain Block parts; no meshes or code from the
+  thread's asset, which is "all rights reserved").
 - Not verified with a real second player, team exclusion with real `Teams` members in a
-  live server, gamepad hardware, touch drag, phone layout, or legacy `Motor6D` avatars.
-  Verified in solo Studio Play: build, inject, closest lock at press time (target stays
-  fixed until release), list pick and switch while locked, exact head aim, body pitch,
-  walking, walls, drag, collapse/expand, release/restore, the **Avoid teammates** button
-  (ON/OFF state and colors, lobby list refresh, lock stays active across toggles while
-  locked on a non-teammate), and reloading (old panel replaced, one toggle binding).
-  First person was verified in solo Studio Play: locking in forced first-person camera
-  mode and in the classic camera zoomed all the way in keeps the camera at the eyes,
-  aims at the target's head, hides the character (a held Tool stays visible), and
-  restores first person on release; the lock stays first person across a target switch
-  and a walk; a third-person lock stays third person at close zoom (2 studs); switching
-  camera mode while locked switches the view (forced first person and back) and releases
-  cleanly; a non-zero `Humanoid.CameraOffset` is respected; `Q` locks and releases.
-  Teammate rules were checked only with mock team objects (`isTeammate`), not real
-  players. The loader was run locally against the final sources with a mock in place of
-  `game:HttpGet`: the assembled bundle compiled. Those same sources passed the solo
-  Studio Play checks. Fetching from GitHub and running through a real executor were not
-  tested.
+  live server, gamepad hardware, touch input, phone layout, legacy `Motor6D` avatars,
+  a low-graphics client, or a live game's topbar and camera (solo Studio Play only).
+
+### Verified (solo Studio Play, final revision, place version 33)
+
+- **Liquid glass:** the panel and the lock button each get a 31-part glass model in
+  `Workspace.CameraLockGlass` (a `Highlight` with `FillTransparency = 0.66` and the dark
+  tint; `Glass` parts at `Transparency = 2.0`). The refraction visibly bent the baseplate
+  decal and characters behind the panel, the glass followed the panel when it was
+  dragged from (16, 16) to (197, 30), rebuilt to the collapsed 300 × 54 tab and back to
+  300 × 375, and was absent for the hidden lock button before injection. The `LOCK ON`
+  and `RELEASE LOCK` labels were readable on the glass pill.
+- **Right-click avoid:** a real right-click on `DummyPlayer`'s row changed it to
+  `DummyPlayer  (avoided)` (red text, red-tinted background, red stroke). Pressing `Q`
+  then locked `DummyPlayer2`, the other target, even though `DummyPlayer` was closer
+  (14 vs 16 studs in that run). Right-clicking the locked row released the lock with
+  the notice "Lock released: avoided" and the status line showing the same text until
+  it cleared after 3 s. Right-clicking rows again removed the suffix and restored the
+  normal row style. Left-clicking an avoided row showed "Cannot lock: avoided"; pressing
+  `Q` or clicking the lock button with every target avoided showed "No targets in the
+  lobby". After un-avoiding both, `Q` locked the closer target again (`DummyPlayer2` at
+  18.10 studs vs `DummyPlayer` 18.15 studs). A fresh Play session started with no
+  avoided rows.
+- **Locks and HUD:** clicking **Inject Script** switched to "Script Active" and showed
+  the lock button; `Q` locked and the on-screen button released; the **Avoid teammates**
+  button toggled `ON → OFF → ON` and rebuilt the list; the locked row was bold white on
+  amber; the status line read "Locked: DummyPlayer2 - 18 studs"; the marker ring, name,
+  and distance sat on the target.
+- **Cleanup:** destroying the ScreenGui while locked reset the camera from `Scriptable`
+  to `Custom` (controller shutdown ran) and removed the `CameraLockGlass` folder from
+  `Workspace` within a frame. Collapse, expand, and drag kept the glass aligned.
+- **Local checks:** all seven `src/*.luau` files and `loadstring.lua` compile with
+  `luau-compile`. The Studio copies (place version 33) hash-match the staged sources
+  byte for byte (Config 3,214 B, Shared 5,511 B, Camera 4,723 B, LiquidGlass 10,593 B,
+  GuiBuilder 17,632 B, GuiClient 20,103 B, Controller 27,424 B). The loader was mirrored
+  locally with a mock `game:HttpGet` reading the staged files: the assembled bundle
+  (94,346 bytes, 2,720 lines) compiled with `loadstring`.
+- **Screenshots reviewed** (Studio Play viewport 729 × 463, topbar inset 58): expanded
+  panel before and after injection, avoided and locked row states, collapsed tab, dragged
+  panel with refraction over the character and dummies, and the lock button in both
+  states.
+- **Not verified:** the loader fetching from GitHub and running in a real executor; a
+  bundle reload inside a live game (its cleanup steps were verified separately in
+  Studio); a real second player, real `Teams` membership, right-click on a real player's
+  row, R6 / `Motor6D` avatars, gamepad and touch input, and low-graphics appearance.
