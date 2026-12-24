@@ -6,8 +6,8 @@
 	attach(guiObject) puts a thin, camera-facing Glass pane in the workspace just in front of
 	the camera, shaped to the element's on-screen rectangle and its UICorner radius, plus a
 	Highlight that tints it. The pane follows the element every render frame (after the
-	camera), hides with the element, and is removed by handle.destroy() or when the element
-	leaves the game. Elements must not be rotated.
+	camera), hides with the element, and is removed by handle.destroy(),
+	LiquidGlass.destroyAll(), or when the element leaves the game. Elements must not be rotated.
 
 	The panes are plain Block parts, so no uploaded meshes or third-party assets are needed.
 	The effect is client-side only and needs a high graphics quality level to render; the
@@ -50,7 +50,9 @@ type Handle = {
 
 local LiquidGlass = {}
 
-local RENDER_BINDING = "CameraLock.LiquidGlass"
+-- Unique per module load: an older copy (left behind by a reload) must not unbind the render
+-- step that a newer copy has bound under the same name.
+local RENDER_BINDING = "CameraLock.LiquidGlass." .. game:GetService("HttpService"):GenerateGUID(false)
 local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 2
 local PANE_THICKNESS = 0.01
 local SEAM_OVERLAP = 0.001
@@ -369,6 +371,17 @@ function LiquidGlass.attach(guiObject: GuiObject): GlassHandle
 			destroyHandle(handle)
 		end,
 	}
+end
+
+-- Removes every pane attached by this copy of the module (its GUI script is going away).
+function LiquidGlass.destroyAll()
+	local list: { Handle } = {}
+	for handle in handles do
+		table.insert(list, handle)
+	end
+	for _, handle in list do
+		destroyHandle(handle)
+	end
 end
 
 return LiquidGlass
