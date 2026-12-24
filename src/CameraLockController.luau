@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage:WaitForChild("CameraLockConfig"))
 local Shared = require(ReplicatedStorage:WaitForChild("CameraLockShared"))
 local CameraRig = require(ReplicatedStorage:WaitForChild("CameraLockCamera"))
+local LiquidGlass = require(ReplicatedStorage:WaitForChild("CameraLockLiquidGlass"))
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -782,11 +783,9 @@ local function shutdown()
 	end
 	disconnectAll(injectConnections)
 	ContextActionService:UnbindAction(ACTION_TOGGLE)
-	-- Remove the liquid glass panes: the GUI client's render step stops with the GUI script.
-	local glassFolder = Workspace:FindFirstChild("CameraLockGlass")
-	if glassFolder ~= nil then
-		glassFolder:Destroy()
-	end
+	-- The GUI client's script dies with the ScreenGui, so this run's glass is removed here.
+	-- destroyAll touches only this script's own glass copies, never a newer reload's panes.
+	LiquidGlass.destroyAll()
 end
 
 local function startInjected()
