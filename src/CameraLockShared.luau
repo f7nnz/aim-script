@@ -1,13 +1,16 @@
 --!strict
 --[[
 	CameraLockShared (ModuleScript) - ReplicatedStorage.CameraLockShared
-	Single source of truth for lobby membership and naming, used by both the GUI list
-	(CameraLockGuiClient) and the controller (CameraLockController).
+	Single source of truth for lobby membership, naming, and the manual avoid list, used by
+	both the GUI list (CameraLockGuiClient) and the controller (CameraLockController).
 
 	A lobby member is either another player (always listed, even while loading or defeated)
 	or a tagged model when Config.IncludeTaggedTargets is true. A member is "ready"
-	when it can currently be locked: alive, with a Humanoid and root part, and (for players)
-	not a teammate while teammate avoidance is on.
+	when it can currently be locked: alive, with a Humanoid and root part, not a teammate
+	while teammate avoidance is on, and not on the manual avoid list.
+
+	The manual avoid list (right-click a lobby name) is session state: it is kept in this
+	module, so the GUI client and the controller read the same list without new instances.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -25,10 +28,40 @@ export type LobbyMember = {
 	player: Player?,
 	displayName: string,
 	isTeammate: boolean,
+	isAvoided: boolean,
 	isReady: boolean,
 }
 
 local Shared = {}
+
+local avoidedTargets: { [Player | Model]: boolean } = {}
+
+function Shared.isAvoided(target: Player | Model): boolean
+	return avoidedTargets[target] == true
+end
+
+function Shared.setAvoided(target: Player | Model, avoided: boolean): boolean
+	local wasAvoided = avoidedTargets[target] == true
+	if avoided == wasAvoided then
+		return false
+	end
+	if avoided then
+		avoidedTargets[target] = true
+	else
+		avoidedTargets[target] = nil
+	end
+	return true
+end
+
+function Shared.toggleAvoided(target: Player | Model): boolean
+	local avoided = not Shared.isAvoided(target)
+	Shared.setAvoided(target, avoided)
+	return avoided
+end
+
+function Shared.clearAvoided()
+	table.clear(avoidedTargets)
+end
 
 function Shared.getHumanoid(character: Model): Humanoid?
 	return character:FindFirstChildOfClass("Humanoid")
@@ -84,7 +117,8 @@ function Shared.getLobbyMembers(localPlayer: Player, excludeTeammates: boolean?)
 			local humanoid = if character ~= nil then Shared.getHumanoid(character) else nil
 			local root = if character ~= nil then Shared.getRoot(character) else nil
 			local teammate = Shared.isTeammate(localPlayer, otherPlayer, skipTeammates)
-			local ready = not teammate and character ~= nil and humanoid ~= nil and root ~= nil and humanoid.Health > 0
+			local avoided = Shared.isAvoided(otherPlayer)
+			local ready = not teammate and not avoided and character ~= nil and humanoid ~= nil and root ~= nil and humanoid.Health > 0
 			if character ~= nil then
 				seen[character] = true
 			end
@@ -96,6 +130,7 @@ function Shared.getLobbyMembers(localPlayer: Player, excludeTeammates: boolean?)
 				player = otherPlayer,
 				displayName = Shared.getDisplayName(otherPlayer, humanoid, character),
 				isTeammate = teammate,
+				isAvoided = avoided,
 				isReady = ready,
 			})
 		end
@@ -108,6 +143,7 @@ function Shared.getLobbyMembers(localPlayer: Player, excludeTeammates: boolean?)
 					local humanoid = Shared.getHumanoid(tagged)
 					if humanoid ~= nil then
 						local root = Shared.getRoot(tagged)
+						local avoided = Shared.isAvoided(tagged)
 						table.insert(members, {
 							target = tagged,
 							character = tagged,
@@ -116,7 +152,8 @@ function Shared.getLobbyMembers(localPlayer: Player, excludeTeammates: boolean?)
 							player = nil,
 							displayName = Shared.getDisplayName(nil, humanoid, tagged),
 							isTeammate = false,
-							isReady = root ~= nil and humanoid.Health > 0,
+							isAvoided = avoided,
+							isReady = not avoided and root ~= nil and humanoid.Health > 0,
 						})
 					end
 				end
