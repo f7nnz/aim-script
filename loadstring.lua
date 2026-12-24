@@ -161,6 +161,7 @@ local function assemble(): string
 	controller = replaceOnce("CameraLockController", controller, CONFIG_REQUIRE, "local Config = __deps.CameraLockConfig")
 	controller = replaceOnce("CameraLockController", controller, SHARED_REQUIRE, "local Shared = __deps.CameraLockShared")
 	controller = replaceOnce("CameraLockController", controller, CAMERA_REQUIRE, "local CameraRig = __deps.CameraLockCamera")
+	controller = replaceOnce("CameraLockController", controller, GLASS_REQUIRE, "local LiquidGlass = __deps.CameraLockLiquidGlass")
 	controller = replaceOnce(
 		"CameraLockController",
 		controller,
