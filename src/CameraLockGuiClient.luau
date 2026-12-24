@@ -275,7 +275,6 @@ local function refreshLobby()
 		button.Text = ""
 		button.AutoButtonColor = true
 		button.BackgroundColor3 = COLOR_ROW
-		button.BackgroundTransparency = 0.9
 		button.BorderSizePixel = 0
 		button.Active = true
 		button.Selectable = true
