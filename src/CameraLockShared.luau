@@ -34,7 +34,8 @@ export type LobbyMember = {
 
 local Shared = {}
 
-local avoidedTargets: { [Player | Model]: boolean } = {}
+-- Keys are weak: a tagged model that leaves the game drops off the avoid list by itself.
+local avoidedTargets: { [Player | Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 function Shared.isAvoided(target: Player | Model): boolean
 	return avoidedTargets[target] == true
