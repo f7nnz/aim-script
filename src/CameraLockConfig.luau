@@ -29,6 +29,13 @@ export type CameraLockConfig = {
 	-- First person
 	FirstPersonDetectDistance: number,
 
+	-- Liquid glass
+	GlassEnabled: boolean,
+	GlassDepth: number,
+	GlassTint: Color3,
+	GlassFillTransparency: number,
+	GlassTransparency: number,
+
 	-- Target marker
 	MarkerColor: Color3,
 }
@@ -57,6 +64,13 @@ local CameraLockConfig: CameraLockConfig = table.freeze({
 
 	-- First person -------------------------------------------------------------
 	FirstPersonDetectDistance = 0.8, -- camera-to-eye distance (studs) that counts as first person when locking
+
+	-- Liquid glass -------------------------------------------------------------
+	GlassEnabled = true,            -- glass panes behind the panel and lock button (high graphics only)
+	GlassDepth = 2,                 -- studs in front of the camera where the glass panes sit
+	GlassTint = Color3.fromRGB(10, 14, 24), -- Highlight tint of the glass
+	GlassFillTransparency = 0.66,   -- Highlight fill transparency (lower = darker tint, 1 = no tint)
+	GlassTransparency = 2.0,        -- Glass material transparency; values above 1 bend light (refraction)
 
 	-- Target marker ----------------------------------------------------------
 	MarkerColor = Color3.fromRGB(255, 196, 84),
