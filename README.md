@@ -156,19 +156,22 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
    `type`) and points its module lookups and GUI reference at the local wrapper
    instead of `ReplicatedStorage` / `script.Parent`. It fails loudly if an expected
    line in a source file is missing, so a broken download cannot run half-wired.
+   The controller's `LiquidGlass` lookup is redirected the same way, so each run
+   removes only its own glass.
 3. Wraps the files as local functions, compiles the result with `loadstring`, and runs
    it as one chunk.
 4. The bundle reuses or creates the two BindableEvents in `ReplicatedStorage`
    (client-side only), removes any previous `PlayerGui.CameraLockGui` (the old
-   controller's shutdown releases an active lock and removes the old glass folder, and
-   the old GUI script stops), builds the GUI with `CameraLockGuiBuilder`, and starts the
-   GUI client and controller with `InjectRequested = true`, so the panel opens as
-   "Script Active" and ready.
+   controller's shutdown releases an active lock and removes the glass panes of that
+   run, and the old GUI script stops), builds the GUI with `CameraLockGuiBuilder`, and
+   starts the GUI client and controller with `InjectRequested = true`, so the panel
+   opens as "Script Active" and ready.
 
 ## Notes and limits
 
 - Client-side only, with no server code and no data or settings saved. The avoid list is
-  kept in memory for the session.
+  kept in memory for the session, with weak keys, so a tagged model that leaves the game
+  drops off the list by itself.
 - Right-click needs a mouse or trackpad. There is no touch or gamepad control for the
   manual avoid list (the **Avoid teammates** toggle still works with any input).
 - The liquid glass panes are `Glass` parts placed in the local player's `Workspace`
@@ -178,7 +181,9 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   broke and then restored the `Glass` refraction technique in November 2026.
 - Glass follows each element's rectangle, rounded corners, size, and visibility every
   frame. Rotated GUI elements are not supported. A hidden element's pane is detached
-  from the workspace until it is shown again.
+  from the workspace until it is shown again. When the ScreenGui is destroyed, the
+  controller script removes the glass panes of that run; a reload builds fresh panes and
+  removes any panes left in the workspace by an earlier run.
 - The camera intentionally has no collision handling; walls can block the view.
 - Body pitch uses the modern R15 `AnimationConstraint` root joint (`Attachment0.CFrame`),
   with a fallback for legacy `Motor6D` rigs (`Transform`). The root stays upright so
@@ -196,16 +201,17 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   live server, gamepad hardware, touch input, phone layout, legacy `Motor6D` avatars,
   a low-graphics client, or a live game's topbar and camera (solo Studio Play only).
 
-### Verified (solo Studio Play, final revision, place version 33)
+### Verified (solo Studio Play, final revision, place version 43)
 
-- **Liquid glass:** the panel and the lock button each get a 31-part glass model in
+- **Liquid glass look (place version 33; the glass shape code is unchanged since):** the
+  panel and the lock button each get a 31-part glass model in
   `Workspace.CameraLockGlass` (a `Highlight` with `FillTransparency = 0.66` and the dark
   tint; `Glass` parts at `Transparency = 2.0`). The refraction visibly bent the baseplate
   decal and characters behind the panel, the glass followed the panel when it was
   dragged from (16, 16) to (197, 30), rebuilt to the collapsed 300 × 54 tab and back to
   300 × 375, and was absent for the hidden lock button before injection. The `LOCK ON`
   and `RELEASE LOCK` labels were readable on the glass pill.
-- **Right-click avoid:** a real right-click on `DummyPlayer`'s row changed it to
+- **Right-click avoid (place version 33):** a real right-click on `DummyPlayer`'s row changed it to
   `DummyPlayer  (avoided)` (red text, red-tinted background, red stroke). Pressing `Q`
   then locked `DummyPlayer2`, the other target, even though `DummyPlayer` was closer
   (14 vs 16 studs in that run). Right-clicking the locked row released the lock with
@@ -216,25 +222,42 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   lobby". After un-avoiding both, `Q` locked the closer target again (`DummyPlayer2` at
   18.10 studs vs `DummyPlayer` 18.15 studs). A fresh Play session started with no
   avoided rows.
-- **Locks and HUD:** clicking **Inject Script** switched to "Script Active" and showed
+- **Locks and HUD (place version 33):** clicking **Inject Script** switched to "Script Active" and showed
   the lock button; `Q` locked and the on-screen button released; the **Avoid teammates**
   button toggled `ON → OFF → ON` and rebuilt the list; the locked row was bold white on
   amber; the status line read "Locked: DummyPlayer2 - 18 studs"; the marker ring, name,
   and distance sat on the target.
-- **Cleanup:** destroying the ScreenGui while locked reset the camera from `Scriptable`
-  to `Custom` (controller shutdown ran) and removed the `CameraLockGlass` folder from
-  `Workspace` within a frame. Collapse, expand, and drag kept the glass aligned.
+- **Cleanup (final revision, place version 43):** with the Studio script setup the panel
+  glass starts with 1 model (the lock button is hidden) and has 2 after Inject. Locking
+  `DummyPlayer2` set the camera to `Scriptable`; destroying the ScreenGui brought the
+  camera back to `Custom` and removed the `CameraLockGlass` folder from `Workspace`
+  within a frame. The console showed no script errors. Collapse, expand, and drag kept
+  the glass aligned (place version 33).
+- **Bundled script run and reload (final revision, place version 43):** the loader's
+  assembly rules ran against the Studio copies (download replaced by the copies): the
+  95,035-byte bundle ran as a real LocalScript in Play. It replaced the Studio GUI with
+  its own (one `CameraLockGui`), injected automatically, put 2 glass models in
+  `Workspace.CameraLockGlass`, and locked `DummyPlayer2` (`Scriptable` camera). A second
+  run while locked released the lock (camera `Custom`), replaced the GUI, recreated the
+  2-model glass folder, and the new glass still followed the panel (hidden: 1 model,
+  shown: 2). No errors came from the bundle or the glass code. (The Studio controller
+  copy in `StarterPlayerScripts` logged one error in that session: it was waiting for the
+  Studio GUI's `LockedTarget` when the test bundle replaced that GUI at startup.)
 - **Local checks:** all seven `src/*.luau` files and `loadstring.lua` compile with
-  `luau-compile`. The Studio copies (place version 33) hash-match the staged sources
-  byte for byte (Config 3,214 B, Shared 5,511 B, Camera 4,723 B, LiquidGlass 10,593 B,
-  GuiBuilder 17,632 B, GuiClient 20,103 B, Controller 27,424 B). The loader was mirrored
+  `luau-compile`. The Studio copies (place version 43) hash-match the staged sources
+  byte for byte (Config 3,214 B, Shared 5,640 B, Camera 4,723 B, LiquidGlass 11,099 B,
+  GuiBuilder 17,632 B, GuiClient 20,103 B, Controller 27,502 B). The loader was mirrored
   locally with a mock `game:HttpGet` reading the staged files: the assembled bundle
-  (94,346 bytes, 2,720 lines) compiled with `loadstring`.
-- **Screenshots reviewed** (Studio Play viewport 729 × 463, topbar inset 58): expanded
-  panel before and after injection, avoided and locked row states, collapsed tab, dragged
-  panel with refraction over the character and dummies, and the lock button in both
-  states.
-- **Not verified:** the loader fetching from GitHub and running in a real executor; a
-  bundle reload inside a live game (its cleanup steps were verified separately in
-  Studio); a real second player, real `Teams` membership, right-click on a real player's
-  row, R6 / `Motor6D` avatars, gamepad and touch input, and low-graphics appearance.
+  (95,035 bytes, 2,733 lines) compiled with `loadstring`; the same assembly run in
+  Studio produced the same 95,035 bytes.
+- **Screenshots reviewed:** Studio Play views (place version 33) of the panel before and
+  after injection, avoided and locked rows, collapsed tab, dragged panel with refraction,
+  and the lock button in both states; a close-up after the bundle reload (place version
+  43) showed the horizon bending through the glass pane with the baseplate decal and a
+  dummy behind it.
+- **Not verified:** the loader fetching from GitHub and running in a real executor (the
+  bundle text itself ran in Studio Play, with the download replaced by the Studio
+  copies); a reload through `loadstring.lua` inside a live game (a second run of the
+  bundle was tested in Studio Play); a real second player, real `Teams` membership,
+  right-click on a real player's row, R6 / `Motor6D` avatars, gamepad and touch input,
+  and low-graphics appearance.
