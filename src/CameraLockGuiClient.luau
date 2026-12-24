@@ -1,10 +1,10 @@
 --!strict
 --[[
 	CameraLockGuiClient (LocalScript) - StarterGui.CameraLockGui.CameraLockGuiClient
-	Owns the movable, collapsible panel, the lobby target list, the avoid-teammates toggle,
-	keybind capture, and the on-screen lock button. Controller state is read from ScreenGui
-	attributes and the LockedTarget ObjectValue; requests go through ReplicatedStorage
-	bindable events.
+	Owns the movable, collapsible glass panel, the lobby target list (left click locks,
+	right click avoids), the avoid-teammates toggle, keybind capture, and the on-screen lock
+	button. Controller state is read from ScreenGui attributes and the LockedTarget
+	ObjectValue; requests go through ReplicatedStorage bindable events.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -16,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("CameraLockConfig"))
 local Shared = require(ReplicatedStorage:WaitForChild("CameraLockShared"))
+local LiquidGlass = require(ReplicatedStorage:WaitForChild("CameraLockLiquidGlass"))
 
 local function requireBindable(name: string): BindableEvent
 	local instance = ReplicatedStorage:WaitForChild(name, 10)
@@ -59,25 +60,35 @@ local listLayout = playerList:FindFirstChildOfClass("UIListLayout")
 local lockButton = requireChild(gui, "LockButton", "TextButton") :: TextButton
 local lockedTargetValue = requireChild(gui, "LockedTarget", "ObjectValue") :: ObjectValue
 
+-- Liquid glass panes behind the panel and the lock button (client-side workspace parts).
+-- The glass module drops a pane by itself when its element leaves the game.
+LiquidGlass.attach(injectorPanel)
+LiquidGlass.attach(lockButton)
+
 local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, teamRow, statusLabel, lobbySection }
 
--- Palette tokens (kept in sync with the authored StarterGui properties).
+-- Palette tokens (kept in sync with CameraLockGuiBuilder and the authored StarterGui).
 local COLOR_ACCENT = Color3.fromRGB(255, 190, 80)
-local COLOR_DANGER = Color3.fromRGB(255, 99, 99)
+local COLOR_LOCK_TEXT = Color3.fromRGB(255, 208, 110)
+local COLOR_DANGER = Color3.fromRGB(255, 105, 105)
 local COLOR_DARK_TEXT = Color3.fromRGB(20, 22, 26)
-local COLOR_PRIMARY = Color3.fromRGB(240, 243, 248)
-local COLOR_READY = Color3.fromRGB(181, 190, 204)
-local COLOR_MUTED = Color3.fromRGB(145, 156, 173)
-local COLOR_WARN = Color3.fromRGB(255, 170, 120)
-local COLOR_BUTTON = Color3.fromRGB(34, 39, 49)
-local COLOR_ROW = Color3.fromRGB(38, 44, 56)
-local COLOR_ROW_LOCKED = Color3.fromRGB(72, 56, 26)
-local COLOR_ROW_STROKE = Color3.fromRGB(96, 108, 132)
+local COLOR_PRIMARY = Color3.fromRGB(245, 248, 255)
+local COLOR_READY = Color3.fromRGB(198, 208, 224)
+local COLOR_MUTED = Color3.fromRGB(168, 180, 200)
+local COLOR_WARN = Color3.fromRGB(255, 186, 130)
+local COLOR_BUTTON = Color3.fromRGB(22, 28, 42)
+local COLOR_ROW = Color3.fromRGB(255, 255, 255)
+local COLOR_ROW_LOCKED = Color3.fromRGB(255, 190, 80)
+local COLOR_ROW_AVOIDED = Color3.fromRGB(255, 105, 105)
+local COLOR_ROW_STROKE = Color3.fromRGB(255, 255, 255)
+local COLOR_AVOIDED_TEXT = Color3.fromRGB(255, 172, 172)
 
 type LobbyEntry = {
 	button: TextButton,
 	label: TextLabel,
+	stroke: UIStroke,
 	baseTextColor: Color3,
+	isAvoided: boolean,
 	character: Model?,
 }
 
@@ -113,14 +124,41 @@ local function getExcludeTeammates(): boolean
 	return Config.ExcludeTeammates
 end
 
+local function applyRowStyle(entry: LobbyEntry, isLocked: boolean)
+	local button = entry.button
+	local stroke = entry.stroke
+	local label = entry.label
+	if isLocked then
+		button.BackgroundColor3 = COLOR_ROW_LOCKED
+		button.BackgroundTransparency = 0.8
+		stroke.Color = COLOR_ROW_LOCKED
+		stroke.Transparency = 0.4
+		label.TextColor3 = COLOR_PRIMARY
+		label.Font = Enum.Font.GothamBold
+	elseif entry.isAvoided then
+		button.BackgroundColor3 = COLOR_ROW_AVOIDED
+		button.BackgroundTransparency = 0.84
+		stroke.Color = COLOR_ROW_AVOIDED
+		stroke.Transparency = 0.5
+		label.TextColor3 = COLOR_AVOIDED_TEXT
+		label.Font = Enum.Font.Gotham
+	else
+		button.BackgroundColor3 = COLOR_ROW
+		button.BackgroundTransparency = 0.9
+		stroke.Color = COLOR_ROW_STROKE
+		stroke.Transparency = 0.86
+		label.TextColor3 = entry.baseTextColor
+		label.Font = Enum.Font.Gotham
+	end
+end
+
 local function updateLobbyHighlight()
 	local lockedModel = lockedTargetValue.Value
 	local locked = getBooleanAttribute(gui, "Locked")
 	for _, entry in lobbyButtons do
 		local character = entry.character
 		local isLocked = locked and character ~= nil and lockedModel == character
-		entry.button.BackgroundColor3 = if isLocked then COLOR_ROW_LOCKED else COLOR_ROW
-		entry.label.TextColor3 = if isLocked then COLOR_ACCENT else entry.baseTextColor
+		applyRowStyle(entry, isLocked)
 	end
 end
 
@@ -159,12 +197,11 @@ local function render()
 	lockButton.Visible = injected
 	if locked then
 		lockButton.Text = "RELEASE LOCK"
-		lockButton.BackgroundColor3 = COLOR_DANGER
+		lockButton.TextColor3 = COLOR_DANGER
 	else
 		lockButton.Text = "LOCK ON"
-		lockButton.BackgroundColor3 = COLOR_ACCENT
+		lockButton.TextColor3 = COLOR_LOCK_TEXT
 	end
-	lockButton.TextColor3 = COLOR_DARK_TEXT
 
 	if capturing then
 		statusLabel.Text = "Press any key. Esc or tap again cancels."
@@ -185,23 +222,6 @@ local function render()
 	end
 
 	updateLobbyHighlight()
-end
-
-local function cleanup()
-	for _, connection in connections do
-		connection:Disconnect()
-	end
-	table.clear(connections)
-	for _, connection in lobbyConnections do
-		connection:Disconnect()
-	end
-	table.clear(lobbyConnections)
-	for otherPlayer, list in watchedPlayers do
-		for _, connection in list do
-			connection:Disconnect()
-		end
-		watchedPlayers[otherPlayer] = nil
-	end
 end
 
 local function refreshLobby()
@@ -236,7 +256,10 @@ local function refreshLobby()
 	for index, member in members do
 		local suffix = ""
 		local baseTextColor = COLOR_PRIMARY
-		if member.isTeammate then
+		if member.isAvoided then
+			suffix = "  (avoided)"
+			baseTextColor = COLOR_AVOIDED_TEXT
+		elseif member.isTeammate then
 			suffix = "  (team)"
 			baseTextColor = COLOR_MUTED
 		elseif member.character == nil or member.humanoid == nil then
@@ -252,19 +275,20 @@ local function refreshLobby()
 		button.Text = ""
 		button.AutoButtonColor = true
 		button.BackgroundColor3 = COLOR_ROW
+		button.BackgroundTransparency = 0.9
 		button.BorderSizePixel = 0
 		button.Active = true
 		button.Selectable = true
 		button:SetAttribute("TargetName", member.displayName)
 
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
+		corner.CornerRadius = UDim.new(0, 8)
 		corner.Parent = button
 
 		local stroke = Instance.new("UIStroke")
 		stroke.Color = COLOR_ROW_STROKE
 		stroke.Thickness = 1
-		stroke.Transparency = 0.45
+		stroke.Transparency = 0.86
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = button
 
@@ -286,12 +310,22 @@ local function refreshLobby()
 		table.insert(lobbyConnections, button.Activated:Connect(function()
 			targetRequest:Fire(target)
 		end))
+		-- Right-click toggles whether this person is on the manual avoid list.
+		table.insert(lobbyConnections, button.InputBegan:Connect(function(inputObject: InputObject)
+			if inputObject.UserInputType ~= Enum.UserInputType.MouseButton2 then
+				return
+			end
+			Shared.toggleAvoided(target)
+			task.defer(refreshLobby)
+		end))
 
 		button.Parent = playerList
 		lobbyButtons[target] = {
 			button = button,
 			label = label,
+			stroke = stroke,
 			baseTextColor = baseTextColor,
+			isAvoided = member.isAvoided,
 			character = character,
 		}
 	end
@@ -405,6 +439,7 @@ gui:SetAttribute("TargetName", "")
 gui:SetAttribute("TargetDistance", 0)
 gui:SetAttribute("Notice", "")
 lockedTargetValue.Value = nil
+Shared.clearAvoided()
 
 for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey", "ExcludeTeammates" } do
 	table.insert(connections, gui:GetAttributeChangedSignal(attributeName):Connect(function()
@@ -529,6 +564,7 @@ table.insert(connections, Players.PlayerAdded:Connect(function(otherPlayer: Play
 end))
 table.insert(connections, Players.PlayerRemoving:Connect(function(otherPlayer: Player)
 	unwatchPlayer(otherPlayer)
+	Shared.setAvoided(otherPlayer, false)
 	refreshLobby()
 end))
 table.insert(connections, CollectionService:GetInstanceAddedSignal(Config.TargetTag):Connect(function()
@@ -544,6 +580,3 @@ end))
 refreshLobby()
 render()
 reclampPanelSoon()
-
-script.Destroying:Connect(cleanup)
-gui.Destroying:Connect(cleanup)
