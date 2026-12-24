@@ -1,10 +1,7 @@
 --!strict
---[[
-	CameraLockController (LocalScript) - StarterPlayer.StarterPlayerScripts.CameraLockController
-	Dormant until CameraLockGui.InjectRequested. Owns input binding, target selection, camera,
-	marker, and release. Locking keeps the closest living target (or a clicked lobby row) until
-	release; the "Avoid teammates" toggle skips players on the local player's Team.
-]]
+-- CameraLockController (LocalScript) - StarterPlayer.StarterPlayerScripts.CameraLockController
+-- Dormant until InjectRequested. Locks the closest target (or a lobby pick) until release.
+-- Skips teammates (while Avoid teammates is ON) and manually avoided targets.
 
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
@@ -258,13 +255,15 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 	if requested == nil then
 		return nil, "Cannot lock: target unavailable"
 	end
-	-- Real players arrive as Player objects; tagged NPCs arrive as their Model.
 	if requested:IsA("Player") then
 		if requested == player then
 			return nil, "Cannot lock: that is you"
 		end
 		if requested.Parent ~= Players then
 			return nil, "Cannot lock: target left"
+		end
+		if Shared.isAvoided(requested) then
+			return nil, "Cannot lock: avoided"
 		end
 		if Shared.isTeammate(player, requested, excludeTeammates) then
 			return nil, "Cannot lock: teammate"
@@ -291,6 +290,9 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 		if requested == localCharacter then
 			return nil, "Cannot lock: that is you"
 		end
+		if Shared.isAvoided(requested) then
+			return nil, "Cannot lock: avoided"
+		end
 		if not requested:IsDescendantOf(Workspace) then
 			return nil, "Cannot lock: target unavailable"
 		end
@@ -306,6 +308,9 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 			end
 			if targetPlayer.Parent ~= Players then
 				return nil, "Cannot lock: target left"
+			end
+			if Shared.isAvoided(targetPlayer) then
+				return nil, "Cannot lock: avoided"
 			end
 			if Shared.isTeammate(player, targetPlayer, excludeTeammates) then
 				return nil, "Cannot lock: teammate"
@@ -345,9 +350,14 @@ local function getTargetInvalidReason(target: TargetInfo): string?
 		if target.player.Character ~= target.character then
 			return "Lock released: target lost"
 		end
+		if Shared.isAvoided(target.player) then
+			return "Lock released: avoided"
+		end
 		if Shared.isTeammate(player, target.player, excludeTeammates) then
 			return "Lock released: teammate"
 		end
+	elseif Shared.isAvoided(target.character) then
+		return "Lock released: avoided"
 	elseif not Config.IncludeTaggedTargets or not CollectionService:HasTag(target.character, Config.TargetTag) then
 		return "Lock released: target lost"
 	end
@@ -572,19 +582,14 @@ local function onRenderStep(deltaTime: number)
 		return
 	end
 
-	-- The target stays fixed while locked; it only changes when the player clicks a
-	-- lobby name (adoptTarget) or the lock is released.
 	local worldDistance = (target.root.Position - localRoot.Position).Magnitude
 	currentWorldDistance = worldDistance
 
-	-- Camera: computed from the current positions every frame, with no smoothing.
 	local targetHead = getTargetHeadPosition(target)
 	local forward = if lockFirstPerson
 		then CameraRig.applyFirstPerson(camera, localHumanoid, localRoot, targetHead)
 		else CameraRig.applyThirdPerson(camera, localRoot, targetHead, worldDistance)
 
-	-- Turn the character toward the target's head. The upright root turns horizontally;
-	-- the visible body pitches through the root joint, so Humanoid movement stays stable.
 	local rootPosition = localRoot.Position
 	local headOffset = targetHead - rootPosition
 	local flatHead = Vector3.new(headOffset.X, 0, headOffset.Z)
@@ -777,6 +782,11 @@ local function shutdown()
 	end
 	disconnectAll(injectConnections)
 	ContextActionService:UnbindAction(ACTION_TOGGLE)
+	-- Remove the liquid glass panes: the GUI client's render step stops with the GUI script.
+	local glassFolder = Workspace:FindFirstChild("CameraLockGlass")
+	if glassFolder ~= nil then
+		glassFolder:Destroy()
+	end
 end
 
 local function startInjected()
@@ -843,7 +853,6 @@ end
 script.Destroying:Connect(shutdown)
 gui.Destroying:Connect(shutdown)
 
--- Injection: the script stays dormant until the GUI's Inject Script button sets InjectRequested.
 table.insert(injectConnections, gui:GetAttributeChangedSignal("InjectRequested"):Connect(function()
 	if gui:GetAttribute("InjectRequested") == true then
 		startInjected()
