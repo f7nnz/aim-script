@@ -37,19 +37,27 @@ bundle in memory, and runs it in the current game.
   tagged NPCs when enabled). Click a name to lock that target instead. While locked, a
   click switches the lock to that target. The pick stays until you release the lock.
   Targets who are still loading are shown greyed out and cannot be locked.
-- **Right-click to avoid.** Right-click a name in the lobby list to toggle a manual avoid
-  for that person. The row shows `Name  (avoided)` with a red-tinted style. An avoided
-  target is never picked by the lock key, clicking the row shows "Cannot lock: avoided",
-  and right-clicking the row of the locked target releases the lock ("Lock released:
-  avoided"). This works in addition to the **Avoid teammates** toggle, for players and
-  tagged NPCs alike. Right-click the row again to remove the avoid. The avoid list is
-  session-only: it is cleared when the script reloads and when a player leaves.
+- **Avoid a person (right-click or hold).** Right-click a name in the lobby list, or
+  press and hold a row for half a second (touch, mouse, or gamepad `A` on the selected
+  row), to toggle a manual avoid for that person. The row shows `Name  (avoided)` with a
+  red-tinted style. An avoided target is never picked by the lock key, clicking the row
+  shows "Cannot lock: avoided", and avoiding the locked target releases the lock
+  ("Lock released: avoided"). This works in addition to the **Avoid teammates** toggle,
+  for players and tagged NPCs alike. Do the same again to remove the avoid. The avoid
+  list is session-only: it is cleared when the script reloads and when a player leaves.
 - **Avoid teammates toggle.** The panel has an **Avoid teammates** button that switches
   between `ON` (default) and `OFF`. While ON, players on your Team are never picked by the
   lock key, show `Name (team)` greyed out in the list, and clicking their row shows
   "Cannot lock: teammate". Turning it ON while locked on a teammate releases the lock
   ("Lock released: teammate"). While OFF, teammates appear as normal rows and can be
   locked like anyone else. The starting state comes from `ExcludeTeammates` in the config.
+- **Auto-switch toggle.** The panel has an **Auto-switch** button that switches between
+  `OFF` (default) and `ON`. While ON, if the locked target dies, leaves, or its character
+  is removed, the lock moves to the closest remaining player (or tagged NPC) instead of
+  turning off. The status shows "Auto-switched: Name" for 3 s, and the camera, marker,
+  and row highlight follow the new target. When nobody else can be locked, the lock
+  releases. Releasing the lock yourself, avoiding the locked target, and the teammate
+  rule still release the lock. The starting state comes from `AutoSwitch` in the config.
 - **Liquid glass GUI.** The panel and the on-screen lock button are smoked glass with a
   light top sheen, a soft rim, and rounded corners. Behind each one sits a thin
   camera-facing `Glass` pane that bends the live scene like a lens, tinted by a
@@ -73,13 +81,15 @@ bundle in memory, and runs it in the current game.
   both planes while movement stays stable. In first person the body is hidden, but it
   still turns toward the target, so walking forward moves toward it.
 - **The camera clips through walls.** There are no collision checks or pull-in.
-- **No wheel / swipe switching.** The target only changes when you click a name in the list.
+- **No wheel / swipe switching.** The target only changes when you click a name in the
+  list, or when Auto-switch moves the lock to the next closest target.
 - **Movable tab + collapse button.** Drag the `CAMERA LOCK` title bar with mouse or
   touch. The `-` button collapses the panel to just the title row (`+` expands it).
   The panel stays inside the screen.
-- **Release and restore.** Releasing (toggle, defeat, respawn, target death/leave, target
-  avoided, or running the script again) restores the camera type/subject, character
-  rotation, and character visibility, and removes the target marker.
+- **Release and restore.** Releasing (toggle, defeat, respawn, target death/leave when
+  Auto-switch is OFF or nobody else is left, target avoided, or running the script again)
+  restores the camera type/subject, character rotation, and character visibility, and
+  removes the target marker.
 
 ## Controls
 
@@ -87,14 +97,17 @@ bundle in memory, and runs it in the current game.
 |---|---|
 | Lock / release | `Q` (default), gamepad `R3`, or the on-screen `LOCK ON` / `RELEASE LOCK` button |
 | Pick a target | Click a name in the lobby list (locks that target, or switches the current lock to it; release to start from the closest again) |
-| Avoid / un-avoid a person | Right-click a name in the lobby list (toggles; the row shows `Name  (avoided)` in red while avoided) |
+| Avoid / un-avoid a person | Right-click a name in the lobby list, or press and hold a row for half a second (touch, mouse, or gamepad `A` on the selected row) — toggles; the row shows `Name  (avoided)` in red while avoided |
 | Avoid teammates | Click the `ON` / `OFF` button next to **Avoid teammates** (`ON` skips players on your Team; default `ON`) |
+| Auto-switch | Click the `ON` / `OFF` button next to **Auto-switch** (`ON` moves the lock to the closest remaining target when the locked one dies, leaves, or is removed; default `OFF`) |
 | Change toggle key | Click the key button (`Q`), then press any key. `Esc`, gamepad `B`, or clicking it again cancels. |
 | Move the panel | Drag the title bar |
 | Collapse / expand | Click `-` / `+` in the title bar |
 
 Inputs are ignored while a TextBox has focus, while rebinding a key, and briefly after
 a rebind. The mouse stays free while locked so you can use the list, drag, and collapse.
+On a gamepad, move the selection with the D-pad or stick; tap `A` to lock that row and
+hold `A` on the selected row to avoid it.
 
 ## Files
 
@@ -106,8 +119,8 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | `src/CameraLockCamera.luau` | ModuleScript: camera placement (third-person shoulder boom and first-person eye view) and hiding the local character in first person. |
 | `src/CameraLockLiquidGlass.luau` | ModuleScript: client-side liquid glass panes (camera-facing `Glass` parts with rounded corners and a `Highlight` tint) placed behind GUI elements. |
 | `src/CameraLockGuiBuilder.luau` | ModuleScript: builds the `CameraLockGui` ScreenGui hierarchy in code. |
-| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list (left click locks, right click avoids), avoid-teammates toggle, keybind capture, on-screen lock button, glass attachment. |
-| `src/CameraLockController.luau` | LocalScript: input binding, target selection (skips teammates and avoided targets), camera, body turn, marker, release/restore. |
+| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list (click locks; right-click or press-and-hold avoids), avoid-teammates and auto-switch toggles, keybind capture, on-screen lock button, glass attachment. |
+| `src/CameraLockController.luau` | LocalScript: input binding, target selection (skips teammates and avoided targets), auto-switch on target loss, camera, body turn, marker, release/restore. |
 
 ## Settings (`src/CameraLockConfig.luau`)
 
@@ -116,10 +129,12 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 | `TargetTag` | `"CameraLockTarget"` | CollectionService tag used for extra NPC targets |
 | `IncludeTaggedTargets` | `true` | Also allow models with `TargetTag` (with a Humanoid) as targets. Set to `false` for players only. |
 | `ExcludeTeammates` | `true` | Starting state of the panel's **Avoid teammates** toggle (`ON` skips players on your Team when both players have one) |
+| `AutoSwitch` | `false` | Starting state of the panel's **Auto-switch** toggle (move the lock to the closest remaining target when the locked one dies, leaves, or is removed) |
 | `NoticeDuration` | `3` | Seconds a status notice stays before clearing |
 | `DefaultToggleKey` | `Q` | Starting lock key |
 | `GamepadToggleKey` | `ButtonR3` | Always-bound gamepad toggle |
 | `InputSuppressSeconds` | `0.2` | Ignore toggle right after rebinding |
+| `AvoidHoldSeconds` | `0.5` | Seconds to hold a lobby row (touch, mouse left button, or gamepad `A` on the selected row) to toggle avoid |
 | `PivotHeight` | `1.7` | Third-person camera pivot height above your root |
 | `TargetFocusHeight` | `1.2` | Fallback aim height above target root when there is no `Head` part |
 | `ShoulderOffset` | `2.2` | Third-person right-shoulder camera offset (studs) |
@@ -171,9 +186,13 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
 
 - Client-side only, with no server code and no data or settings saved. The avoid list is
   kept in memory for the session, with weak keys, so a tagged model that leaves the game
-  drops off the list by itself.
-- Right-click needs a mouse or trackpad. There is no touch or gamepad control for the
-  manual avoid list (the **Avoid teammates** toggle still works with any input).
+  drops off the list by itself. The **Avoid teammates** and **Auto-switch** toggles and
+  the toggle key are session-only too: a reload starts from the config defaults.
+- To avoid a person, press and hold a row for half a second, or right-click it with a
+  mouse. The hold works with touch, a mouse left button, or gamepad `A` on the selected
+  row. Moving the pointer more than a few pixels or scrolling cancels the hold without
+  changing the list. If the list rebuilds while you hold a row (for example, a player
+  joins), the hold is dropped.
 - The liquid glass panes are `Glass` parts placed in the local player's `Workspace`
   2 studs in front of the camera, so only you see them. They need a high graphics
   quality level to render with refraction (Studio Play and high-quality clients);
@@ -201,7 +220,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   live server, gamepad hardware, touch input, phone layout, legacy `Motor6D` avatars,
   a low-graphics client, or a live game's topbar and camera (solo Studio Play only).
 
-### Verified (solo Studio Play, final revision, place version 43)
+### Verified (solo Studio Play, final revision, place version 46)
 
 - **Liquid glass look (place version 33; the glass shape code is unchanged since):** the
   panel and the lock button each get a 31-part glass model in
@@ -209,7 +228,7 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   tint; `Glass` parts at `Transparency = 2.0`). The refraction visibly bent the baseplate
   decal and characters behind the panel, the glass followed the panel when it was
   dragged from (16, 16) to (197, 30), rebuilt to the collapsed 300 × 54 tab and back to
-  300 × 375, and was absent for the hidden lock button before injection. The `LOCK ON`
+  300 × 375 (the expanded height before the Auto-switch row; now 300 × 413), and was absent for the hidden lock button before injection. The `LOCK ON`
   and `RELEASE LOCK` labels were readable on the glass pill.
 - **Right-click avoid (place version 33):** a real right-click on `DummyPlayer`'s row changed it to
   `DummyPlayer  (avoided)` (red text, red-tinted background, red stroke). Pressing `Q`
@@ -227,13 +246,13 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   button toggled `ON → OFF → ON` and rebuilt the list; the locked row was bold white on
   amber; the status line read "Locked: DummyPlayer2 - 18 studs"; the marker ring, name,
   and distance sat on the target.
-- **Cleanup (final revision, place version 43):** with the Studio script setup the panel
-  glass starts with 1 model (the lock button is hidden) and has 2 after Inject. Locking
+- **Cleanup (place version 43):** with the Studio script setup the panel glass starts with 1 model (the lock button is hidden) and has 2 after Inject. Locking
   `DummyPlayer2` set the camera to `Scriptable`; destroying the ScreenGui brought the
   camera back to `Custom` and removed the `CameraLockGlass` folder from `Workspace`
   within a frame. The console showed no script errors. Collapse, expand, and drag kept
   the glass aligned (place version 33).
-- **Bundled script run and reload (final revision, place version 43):** the loader's
+- **Bundled script run and reload (place version 43; run before the hold-avoid and
+  auto-switch change; the loader wiring is unchanged since):** the loader's
   assembly rules ran against the Studio copies (download replaced by the copies): the
   95,035-byte bundle ran as a real LocalScript in Play. It replaced the Studio GUI with
   its own (one `CameraLockGui`), injected automatically, put 2 glass models in
@@ -243,21 +262,55 @@ a rebind. The mouse stays free while locked so you can use the list, drag, and c
   shown: 2). No errors came from the bundle or the glass code. (The Studio controller
   copy in `StarterPlayerScripts` logged one error in that session: it was waiting for the
   Studio GUI's `LockedTarget` when the test bundle replaced that GUI at startup.)
+- **Hold to avoid (final revision, place version 46):** in Studio Play with the Studio
+  script copies, a real mouse press held for 750 ms on the `DummyPlayer` row changed it
+  to `DummyPlayer  (avoided)` (red text). The event log showed `InputBegan` and
+  `InputEnded` for that row with no `Activated` and no target request: releasing the
+  hold did not lock (`Locked = false`, camera `Custom`). A 750 ms hold on the avoided row
+  removed the suffix and kept the current lock on `DummyPlayer2`. A normal click on the
+  row then switched the lock to `DummyPlayer` ("Locked: DummyPlayer - 21 studs", camera
+  `Scriptable`). The lobby hint reads "Hold to avoid".
+- **Auto-switch (final revision, place version 46):** the panel shows **Auto-switch**
+  `OFF` by default (attribute `AutoSwitch = false`). A real click switched it to `ON`
+  (attribute `true`, amber button with dark text). With `Auto-switch` `OFF`, killing the
+  locked `DummyPlayer` on the server released the lock ("Lock released: target
+  defeated", camera `Custom`). With it `ON` and two more tagged dummies cloned on the
+  server (`DummyPlayer3` at 34.18 studs, `DummyPlayer4` at 34.93 studs; `DummyPlayer`
+  18.76, `DummyPlayer2` 20.24), locking `DummyPlayer` and killing it on the server
+  switched the lock to `DummyPlayer2` (notice and status "Auto-switched: DummyPlayer2",
+  camera stayed `Scriptable`, row highlight and marker moved, distance 20 studs); killing
+  `DummyPlayer2` switched to `DummyPlayer3` (the closer of the two left, 34 studs) with
+  the marker only on `DummyPlayer3`. After a real click set `Auto-switch` back to `OFF`,
+  killing `DummyPlayer3` released the lock ("Lock released: target defeated") while
+  `DummyPlayer4` was still alive. With the last target killed while `Auto-switch` was
+  `ON`, the lock released with the same notice and the marker was removed. The console
+  showed no script errors.
+- **Panel layout (final revision, place version 46):** the expanded panel was 300 × 413
+  px with rows in order: title, subtitle, Inject, Toggle key, Avoid teammates,
+  Auto-switch, status, lobby section. **Avoid teammates** `ON` and **Auto-switch** `ON`
+  both showed the amber button; `OFF` showed the dark button. The LOCK ON / RELEASE LOCK
+  button toggled the lock on and off (`Scriptable` ↔ `Custom`, marker on and off).
 - **Local checks:** all seven `src/*.luau` files and `loadstring.lua` compile with
-  `luau-compile`. The Studio copies (place version 43) hash-match the staged sources
-  byte for byte (Config 3,214 B, Shared 5,640 B, Camera 4,723 B, LiquidGlass 11,099 B,
-  GuiBuilder 17,632 B, GuiClient 20,103 B, Controller 27,502 B). The loader was mirrored
+  `luau-compile`. The Studio copies (place version 46) hash-match the staged sources
+  byte for byte (Config 3,528 B, Shared 5,660 B, Camera 4,723 B, LiquidGlass 11,099 B,
+  GuiBuilder 19,130 B, GuiClient 24,680 B, Controller 29,112 B). The loader was mirrored
   locally with a mock `game:HttpGet` reading the staged files: the assembled bundle
-  (95,035 bytes, 2,733 lines) compiled with `loadstring`; the same assembly run in
-  Studio produced the same 95,035 bytes.
+  (103,266 bytes, 2,962 lines) compiled with `loadstring`. The bundle was not run again
+  in Play in this revision; the Studio script setup was run, and the loader's bundle
+  wiring was exercised in place version 43 (see above) and did not change.
 - **Screenshots reviewed:** Studio Play views (place version 33) of the panel before and
   after injection, avoided and locked rows, collapsed tab, dragged panel with refraction,
   and the lock button in both states; a close-up after the bundle reload (place version
   43) showed the horizon bending through the glass pane with the baseplate decal and a
-  dummy behind it.
+  dummy behind it; Studio Play views from place version 46 showed the panel with the
+  Auto-switch row (OFF and ON), the avoided row, locked rows for `DummyPlayer`,
+  `DummyPlayer2`, and `DummyPlayer4`, the 35-stud lock on `DummyPlayer4`, and the marker
+  ring on the target.
 - **Not verified:** the loader fetching from GitHub and running in a real executor (the
-  bundle text itself ran in Studio Play, with the download replaced by the Studio
-  copies); a reload through `loadstring.lua` inside a live game (a second run of the
-  bundle was tested in Studio Play); a real second player, real `Teams` membership,
-  right-click on a real player's row, R6 / `Motor6D` avatars, gamepad and touch input,
-  and low-graphics appearance.
+  mirrored bundle compiled locally; the Studio script setup ran in Studio Play); the
+  bundle reload with this revision's code (a reload was tested in Studio Play in place
+  version 43, before the hold-avoid and auto-switch change); touch input and gamepad
+  hardware for hold-to-avoid (the hold ran with a mouse, which uses the same hold code
+  path as touch; the gamepad branch was not run live); hold-to-avoid on a real second
+  player's row; a real second player, real `Teams` membership, right-click on a real
+  player's row, R6 / `Motor6D` avatars, and low-graphics appearance.
