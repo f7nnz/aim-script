@@ -37,7 +37,7 @@ local targetRequest = requireBindable("CameraLockTargetRequest")
 
 local lockedTargetValueInstance = gui:WaitForChild("LockedTarget", 10)
 if not lockedTargetValueInstance or not lockedTargetValueInstance:IsA("ObjectValue") then
-	error("CameraLockController: CameraLockController: CameraLockGui.LockedTarget must be an ObjectValue")
+	error("CameraLockController: CameraLockGui.LockedTarget must be an ObjectValue")
 end
 local lockedTargetValue: ObjectValue = lockedTargetValueInstance
 
