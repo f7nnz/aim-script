@@ -1,13 +1,15 @@
 --!strict
 --[[
 	CameraLockGuiClient (LocalScript) - StarterGui.CameraLockGui.CameraLockGuiClient
-	Owns the movable, collapsible glass panel, the lobby target list (left click locks,
-	right click avoids), the avoid-teammates toggle, keybind capture, and the on-screen lock
-	button. Controller state is read from ScreenGui attributes and the LockedTarget
-	ObjectValue; requests go through ReplicatedStorage bindable events.
+	Owns the movable, collapsible glass panel, the lobby target list (click locks;
+	right-click or press-and-hold avoids), the avoid-teammates and auto-switch toggles,
+	keybind capture, and the on-screen lock button. Controller state is read from ScreenGui
+	attributes and the LockedTarget ObjectValue; requests go through ReplicatedStorage
+	bindable events.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -53,6 +55,8 @@ local keyRow = requireChild(injectorPanel, "KeyRow", "Frame") :: Frame
 local keybindButton = requireChild(keyRow, "KeybindButton", "TextButton") :: TextButton
 local teamRow = requireChild(injectorPanel, "TeamRow", "Frame") :: Frame
 local teamToggleButton = requireChild(teamRow, "TeamToggleButton", "TextButton") :: TextButton
+local autoRow = requireChild(injectorPanel, "AutoRow", "Frame") :: Frame
+local autoToggleButton = requireChild(autoRow, "AutoToggleButton", "TextButton") :: TextButton
 local statusLabel = requireChild(injectorPanel, "StatusLabel", "TextLabel") :: TextLabel
 local lobbySection = requireChild(injectorPanel, "LobbySection", "Frame") :: Frame
 local playerList = requireChild(lobbySection, "PlayerList", "ScrollingFrame") :: ScrollingFrame
@@ -65,7 +69,7 @@ local lockedTargetValue = requireChild(gui, "LockedTarget", "ObjectValue") :: Ob
 LiquidGlass.attach(injectorPanel)
 LiquidGlass.attach(lockButton)
 
-local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, teamRow, statusLabel, lobbySection }
+local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, teamRow, autoRow, statusLabel, lobbySection }
 
 -- Palette tokens (kept in sync with CameraLockGuiBuilder and the authored StarterGui).
 local COLOR_ACCENT = Color3.fromRGB(255, 190, 80)
@@ -90,6 +94,16 @@ type LobbyEntry = {
 	baseTextColor: Color3,
 	isAvoided: boolean,
 	character: Model?,
+	target: Player | Model,
+	longPressFired: boolean,
+}
+
+type HoldPress = {
+	serial: number,
+	target: Player | Model,
+	entry: LobbyEntry,
+	inputObject: InputObject?,
+	startPointer: Vector2,
 }
 
 local connections: { RBXScriptConnection } = {}
@@ -101,6 +115,9 @@ local collapsed = false
 local dragInput: InputObject? = nil
 local dragStartPointer = Vector2.new(0, 0)
 local dragStartOffset = Vector2.new(0, 0)
+local holdSerial = 0
+local activeHold: HoldPress? = nil
+local HOLD_CANCEL_DISTANCE = 12
 
 local function getStringAttribute(instance: Instance, name: string): string
 	local value = instance:GetAttribute(name)
@@ -122,6 +139,14 @@ local function getExcludeTeammates(): boolean
 		return value
 	end
 	return Config.ExcludeTeammates
+end
+
+local function getAutoSwitch(): boolean
+	local value = gui:GetAttribute("AutoSwitch")
+	if type(value) == "boolean" then
+		return value
+	end
+	return Config.AutoSwitch
 end
 
 local function applyRowStyle(entry: LobbyEntry, isLocked: boolean)
@@ -187,6 +212,11 @@ local function render()
 	teamToggleButton.BackgroundColor3 = if excludeTeammates then COLOR_ACCENT else COLOR_BUTTON
 	teamToggleButton.TextColor3 = if excludeTeammates then COLOR_DARK_TEXT else COLOR_PRIMARY
 
+	local autoSwitch = getAutoSwitch()
+	autoToggleButton.Text = if autoSwitch then "ON" else "OFF"
+	autoToggleButton.BackgroundColor3 = if autoSwitch then COLOR_ACCENT else COLOR_BUTTON
+	autoToggleButton.TextColor3 = if autoSwitch then COLOR_DARK_TEXT else COLOR_PRIMARY
+
 	injectButton.Text = if injected then "Script Active" else "Inject Script"
 	injectButton.Active = not injected
 	injectButton.Selectable = not injected
@@ -224,7 +254,73 @@ local function render()
 	updateLobbyHighlight()
 end
 
-local function refreshLobby()
+local refreshLobby: () -> ()
+
+local function isHoldRelease(hold: HoldPress, inputObject: InputObject): boolean
+	local pressInput = hold.inputObject
+	if pressInput == nil then
+		return false
+	end
+	if pressInput == inputObject then
+		return true
+	end
+	local pressType = pressInput.UserInputType
+	if pressType == Enum.UserInputType.MouseButton1 and inputObject.UserInputType == Enum.UserInputType.MouseButton1 then
+		return true
+	end
+	if pressType == Enum.UserInputType.Gamepad1 and inputObject.UserInputType == Enum.UserInputType.Gamepad1
+		and inputObject.KeyCode == pressInput.KeyCode then
+		return true
+	end
+	return false
+end
+
+local function isHoldMove(hold: HoldPress, inputObject: InputObject): boolean
+	local pressInput = hold.inputObject
+	if pressInput == nil then
+		return false
+	end
+	local pressType = pressInput.UserInputType
+	if pressType == Enum.UserInputType.MouseButton1 then
+		return inputObject.UserInputType == Enum.UserInputType.MouseMovement
+	end
+	if pressType == Enum.UserInputType.Touch then
+		return inputObject == pressInput
+	end
+	return false
+end
+
+local function beginHold(target: Player | Model, entry: LobbyEntry, inputObject: InputObject)
+	if activeHold ~= nil then
+		return
+	end
+	holdSerial += 1
+	local serial = holdSerial
+	activeHold = {
+		serial = serial,
+		target = target,
+		entry = entry,
+		inputObject = inputObject,
+		startPointer = Vector2.new(inputObject.Position.X, inputObject.Position.Y),
+	}
+	task.delay(Config.AvoidHoldSeconds, function()
+		local hold = activeHold
+		if hold == nil or hold.serial ~= serial then
+			return
+		end
+		activeHold = nil
+		if entry.button.Parent == nil then
+			return
+		end
+		-- The release of this press must not also count as a click (lock request).
+		entry.longPressFired = true
+		Shared.toggleAvoided(target)
+		refreshLobby()
+	end)
+end
+
+function refreshLobby()
+	activeHold = nil
 	local savedCanvas = playerList.CanvasPosition
 	for _, connection in lobbyConnections do
 		connection:Disconnect()
@@ -305,28 +401,36 @@ local function refreshLobby()
 		label.Parent = button
 
 		local target = member.target
-		local character = member.character
-		table.insert(lobbyConnections, button.Activated:Connect(function()
-			targetRequest:Fire(target)
-		end))
-		-- Right-click toggles whether this person is on the manual avoid list.
-		table.insert(lobbyConnections, button.InputBegan:Connect(function(inputObject: InputObject)
-			if inputObject.UserInputType ~= Enum.UserInputType.MouseButton2 then
-				return
-			end
-			Shared.toggleAvoided(target)
-			task.defer(refreshLobby)
-		end))
-
-		button.Parent = playerList
-		lobbyButtons[target] = {
+		local entry: LobbyEntry = {
 			button = button,
 			label = label,
 			stroke = stroke,
 			baseTextColor = baseTextColor,
 			isAvoided = member.isAvoided,
-			character = character,
+			character = member.character,
+			target = target,
+			longPressFired = false,
 		}
+		table.insert(lobbyConnections, button.Activated:Connect(function()
+			if entry.longPressFired then
+				return
+			end
+			targetRequest:Fire(target)
+		end))
+		-- Right-click, or press and hold a row (touch, mouse left button, or gamepad A while
+		-- the row is selected), toggles whether this person is on the manual avoid list.
+		table.insert(lobbyConnections, button.InputBegan:Connect(function(inputObject: InputObject)
+			local inputType = inputObject.UserInputType
+			if inputType == Enum.UserInputType.MouseButton2 then
+				Shared.toggleAvoided(target)
+				task.defer(refreshLobby)
+			elseif inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch then
+				beginHold(target, entry, inputObject)
+			end
+		end))
+
+		button.Parent = playerList
+		lobbyButtons[target] = entry
 	end
 
 	updateLobbyHighlight()
@@ -430,6 +534,7 @@ end
 
 gui:SetAttribute("ToggleKey", Config.DefaultToggleKey.Name)
 gui:SetAttribute("ExcludeTeammates", Config.ExcludeTeammates)
+gui:SetAttribute("AutoSwitch", Config.AutoSwitch)
 gui:SetAttribute("CapturingKey", false)
 gui:SetAttribute("InjectRequested", false)
 gui:SetAttribute("Injected", false)
@@ -440,7 +545,7 @@ gui:SetAttribute("Notice", "")
 lockedTargetValue.Value = nil
 Shared.clearAvoided()
 
-for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey", "ExcludeTeammates" } do
+for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey", "ExcludeTeammates", "AutoSwitch" } do
 	table.insert(connections, gui:GetAttributeChangedSignal(attributeName):Connect(function()
 		render()
 	end))
@@ -461,6 +566,10 @@ end))
 
 table.insert(connections, teamToggleButton.Activated:Connect(function()
 	gui:SetAttribute("ExcludeTeammates", not getExcludeTeammates())
+end))
+
+table.insert(connections, autoToggleButton.Activated:Connect(function()
+	gui:SetAttribute("AutoSwitch", not getAutoSwitch())
 end))
 
 table.insert(connections, lockButton.Activated:Connect(function()
@@ -500,6 +609,42 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(inputObje
 	end
 	gui:SetAttribute("ToggleKey", inputObject.KeyCode.Name)
 	setCapturing(false)
+end))
+
+-- Gamepad: hold A on the selected lobby row to toggle avoid (a tap still locks).
+table.insert(connections, UserInputService.InputBegan:Connect(function(inputObject: InputObject, _gameProcessedEvent: boolean)
+	if inputObject.UserInputType ~= Enum.UserInputType.Gamepad1 or inputObject.KeyCode ~= Enum.KeyCode.ButtonA then
+		return
+	end
+	local selected = GuiService.SelectedObject
+	if selected == nil then
+		return
+	end
+	for _, entry in lobbyButtons do
+		if entry.button == selected then
+			beginHold(entry.target, entry, inputObject)
+			return
+		end
+	end
+end))
+
+table.insert(connections, UserInputService.InputEnded:Connect(function(inputObject: InputObject)
+	local hold = activeHold
+	if hold ~= nil and isHoldRelease(hold, inputObject) then
+		activeHold = nil
+	end
+end))
+
+-- Scrolling or dragging across a row cancels the hold (no avoid, no change).
+table.insert(connections, UserInputService.InputChanged:Connect(function(inputObject: InputObject)
+	local hold = activeHold
+	if hold == nil or not isHoldMove(hold, inputObject) then
+		return
+	end
+	local current = Vector2.new(inputObject.Position.X, inputObject.Position.Y)
+	if (current - hold.startPointer).Magnitude > HOLD_CANCEL_DISTANCE then
+		activeHold = nil
+	end
 end))
 
 table.insert(connections, collapseButton.Activated:Connect(function()
