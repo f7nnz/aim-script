@@ -321,6 +321,16 @@ end
 
 function refreshLobby()
 	activeHold = nil
+	local selected = GuiService.SelectedObject
+	local selectedTarget: Player | Model? = nil
+	if selected ~= nil then
+		for target, entry in lobbyButtons do
+			if entry.button == selected then
+				selectedTarget = target
+				break
+			end
+		end
+	end
 	local savedCanvas = playerList.CanvasPosition
 	for _, connection in lobbyConnections do
 		connection:Disconnect()
@@ -431,6 +441,14 @@ function refreshLobby()
 
 		button.Parent = playerList
 		lobbyButtons[target] = entry
+	end
+
+	-- Keep gamepad focus in the list: select the rebuilt row for the same target.
+	if selectedTarget ~= nil then
+		local reapplied = lobbyButtons[selectedTarget]
+		if reapplied ~= nil then
+			GuiService.SelectedObject = reapplied.button
+		end
 	end
 
 	updateLobbyHighlight()
@@ -614,6 +632,9 @@ end))
 -- Gamepad: hold A on the selected lobby row to toggle avoid (a tap still locks).
 table.insert(connections, UserInputService.InputBegan:Connect(function(inputObject: InputObject, _gameProcessedEvent: boolean)
 	if inputObject.UserInputType ~= Enum.UserInputType.Gamepad1 or inputObject.KeyCode ~= Enum.KeyCode.ButtonA then
+		return
+	end
+	if getBooleanAttribute(gui, "CapturingKey") then
 		return
 	end
 	local selected = GuiService.SelectedObject
