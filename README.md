@@ -107,7 +107,8 @@ bundle in memory, and runs it in the current game.
 Inputs are ignored while a TextBox has focus, while rebinding a key, and briefly after
 a rebind. The mouse stays free while locked so you can use the list, drag, and collapse.
 On a gamepad, move the selection with the D-pad or stick; tap `A` to lock that row and
-hold `A` on the selected row to avoid it.
+hold `A` on the selected row to avoid it. The same row stays selected after the list
+rebuilds.
 
 ## Files
 
@@ -190,9 +191,9 @@ hold `A` on the selected row to avoid it.
   the toggle key are session-only too: a reload starts from the config defaults.
 - To avoid a person, press and hold a row for half a second, or right-click it with a
   mouse. The hold works with touch, a mouse left button, or gamepad `A` on the selected
-  row. Moving the pointer more than a few pixels or scrolling cancels the hold without
-  changing the list. If the list rebuilds while you hold a row (for example, a player
-  joins), the hold is dropped.
+  row. Moving the pointer more than a few pixels, or dragging a finger to scroll the
+  list, cancels the hold without changing the list. If the list rebuilds while you hold
+  a row (for example, a player joins), the hold is dropped.
 - The liquid glass panes are `Glass` parts placed in the local player's `Workspace`
   2 studs in front of the camera, so only you see them. They need a high graphics
   quality level to render with refraction (Studio Play and high-quality clients);
@@ -220,7 +221,7 @@ hold `A` on the selected row to avoid it.
   live server, gamepad hardware, touch input, phone layout, legacy `Motor6D` avatars,
   a low-graphics client, or a live game's topbar and camera (solo Studio Play only).
 
-### Verified (solo Studio Play, final revision, place version 46)
+### Verified (solo Studio Play, final revision, place version 47)
 
 - **Liquid glass look (place version 33; the glass shape code is unchanged since):** the
   panel and the lock button each get a 31-part glass model in
@@ -290,12 +291,22 @@ hold `A` on the selected row to avoid it.
   Auto-switch, status, lobby section. **Avoid teammates** `ON` and **Auto-switch** `ON`
   both showed the amber button; `OFF` showed the dark button. The LOCK ON / RELEASE LOCK
   button toggled the lock on and off (`Scriptable` ↔ `Custom`, marker on and off).
+- **Hold-avoid and gamepad-focus follow-up (final revision, place version 47):** with
+  the Studio script copy, `GuiService.SelectedObject` was set to the `DummyPlayer` row
+  (as gamepad navigation does). A real click on the **Avoid teammates** toggle rebuilt
+  the list (the row marked before the rebuild was replaced) and `SelectedObject` was the
+  new `DummyPlayer` row. A real mouse hold of 0.95 s on that row toggled it to
+  `DummyPlayer  (avoided)` (red text (255, 172, 172)) without locking (`Locked = false`),
+  and `SelectedObject` was the rebuilt `DummyPlayer` row again. After Inject, a click on
+  the avoided row showed "Cannot lock: avoided", and a click on `DummyPlayer2` locked it
+  ("Locked: DummyPlayer2 - 15 studs", marker and amber row). The console showed no
+  script errors (only the three pre-existing content lines).
 - **Local checks:** all seven `src/*.luau` files and `loadstring.lua` compile with
-  `luau-compile`. The Studio copies (place version 46) hash-match the staged sources
+  `luau-compile`. The Studio copies (place version 47) hash-match the staged sources
   byte for byte (Config 3,528 B, Shared 5,660 B, Camera 4,723 B, LiquidGlass 11,099 B,
-  GuiBuilder 19,130 B, GuiClient 24,680 B, Controller 29,112 B). The loader was mirrored
+  GuiBuilder 19,130 B, GuiClient 25,236 B, Controller 29,112 B). The loader was mirrored
   locally with a mock `game:HttpGet` reading the staged files: the assembled bundle
-  (103,266 bytes, 2,962 lines) compiled with `loadstring`. The bundle was not run again
+  (103,842 bytes, 2,983 lines) compiled with `loadstring`. The bundle was not run again
   in Play in this revision; the Studio script setup was run, and the loader's bundle
   wiring was exercised in place version 43 (see above) and did not change.
 - **Screenshots reviewed:** Studio Play views (place version 33) of the panel before and
@@ -311,6 +322,8 @@ hold `A` on the selected row to avoid it.
   bundle reload with this revision's code (a reload was tested in Studio Play in place
   version 43, before the hold-avoid and auto-switch change); touch input and gamepad
   hardware for hold-to-avoid (the hold ran with a mouse, which uses the same hold code
-  path as touch; the gamepad branch was not run live); hold-to-avoid on a real second
+  path as touch; the gamepad branch was not run live, and the gamepad selection
+  re-select was exercised with a `GuiService.SelectedObject` row and a mouse hold, not
+  with a controller); hold-to-avoid on a real second
   player's row; a real second player, real `Teams` membership, right-click on a real
   player's row, R6 / `Motor6D` avatars, and low-graphics appearance.
