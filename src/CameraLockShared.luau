@@ -9,8 +9,9 @@
 	when it can currently be locked: alive, with a Humanoid and root part, not a teammate
 	while teammate avoidance is on, and not on the manual avoid list.
 
-	The manual avoid list (right-click a lobby name) is session state: it is kept in this
-	module, so the GUI client and the controller read the same list without new instances.
+	The manual avoid list (right-click, or press and hold a lobby name) is session state: it
+	is kept in this module, so the GUI client and the controller read the same list without
+	new instances.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
