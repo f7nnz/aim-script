@@ -37,7 +37,7 @@ local targetRequest = requireBindable("CameraLockTargetRequest")
 
 local lockedTargetValueInstance = gui:WaitForChild("LockedTarget", 10)
 if not lockedTargetValueInstance or not lockedTargetValueInstance:IsA("ObjectValue") then
-	error("CameraLockController: CameraLockGui.LockedTarget must be an ObjectValue")
+	error("CameraLockController: CameraLockController: CameraLockGui.LockedTarget must be an ObjectValue")
 end
 local lockedTargetValue: ObjectValue = lockedTargetValueInstance
 
@@ -94,6 +94,7 @@ local markerUpdateTimer = 0
 local suppressUntil = 0
 local toggleKeyCode: Enum.KeyCode = Config.DefaultToggleKey
 local excludeTeammates: boolean = Config.ExcludeTeammates
+local autoSwitch: boolean = Config.AutoSwitch
 local captureWasActive = false
 local injected = false
 local noticeToken = 0
@@ -242,10 +243,10 @@ local function gatherTargets(localCharacter: Model, localRoot: BasePart): { Targ
 	return targets
 end
 
-local function findClosestTarget(localCharacter: Model, localRoot: BasePart): TargetInfo?
+local function findClosestTarget(localCharacter: Model, localRoot: BasePart, excludeCharacter: Model?): TargetInfo?
 	local best: TargetInfo? = nil
 	for _, target in gatherTargets(localCharacter, localRoot) do
-		if best == nil or target.worldDistance < best.worldDistance - EPSILON then
+		if target.character ~= excludeCharacter and (best == nil or target.worldDistance < best.worldDistance - EPSILON) then
 			best = target
 		end
 	end
@@ -334,35 +335,35 @@ local function resolveTargetRequest(requested: Instance?, localCharacter: Model,
 	return nil, "Cannot lock: target unavailable"
 end
 
-local function getTargetInvalidReason(target: TargetInfo): string?
+local function getTargetInvalidReason(target: TargetInfo): (string?, boolean)
 	if target.character.Parent == nil or not target.character:IsDescendantOf(Workspace) then
-		return "Lock released: target lost"
+		return "Lock released: target lost", true
 	end
 	if target.root.Parent == nil or target.humanoid.Parent == nil then
-		return "Lock released: target lost"
+		return "Lock released: target lost", true
 	end
 	if target.humanoid.Health <= 0 then
-		return "Lock released: target defeated"
+		return "Lock released: target defeated", true
 	end
 	if target.player ~= nil then
 		if target.player.Parent ~= Players then
-			return "Lock released: target left"
+			return "Lock released: target left", true
 		end
 		if target.player.Character ~= target.character then
-			return "Lock released: target lost"
+			return "Lock released: target lost", true
 		end
 		if Shared.isAvoided(target.player) then
-			return "Lock released: avoided"
+			return "Lock released: avoided", false
 		end
 		if Shared.isTeammate(player, target.player, excludeTeammates) then
-			return "Lock released: teammate"
+			return "Lock released: teammate", false
 		end
 	elseif Shared.isAvoided(target.character) then
-		return "Lock released: avoided"
+		return "Lock released: avoided", false
 	elseif not Config.IncludeTaggedTargets or not CollectionService:HasTag(target.character, Config.TargetTag) then
-		return "Lock released: target lost"
+		return "Lock released: target lost", true
 	end
-	return nil
+	return nil, false
 end
 
 -- Marker
@@ -526,12 +527,14 @@ local function stopLock(noticeText: string?)
 	publishLockedState(noticeText)
 end
 
+local autoSwitchOrRelease: (string) -> ()
+
 local function bindTargetConnections(target: TargetInfo)
 	disconnectAll(targetConnections)
 	table.insert(targetConnections, target.humanoid.Died:Connect(function()
 		local activeTarget = currentTarget
 		if lockActive and activeTarget ~= nil and activeTarget.humanoid == target.humanoid then
-			stopLock("Lock released: target defeated")
+			autoSwitchOrRelease("Lock released: target defeated")
 		end
 	end))
 	local targetPlayer = target.player
@@ -539,13 +542,13 @@ local function bindTargetConnections(target: TargetInfo)
 		table.insert(targetConnections, targetPlayer.CharacterRemoving:Connect(function(character)
 			local activeTarget = currentTarget
 			if lockActive and activeTarget ~= nil and activeTarget.character == character then
-				stopLock("Lock released: target lost")
+				autoSwitchOrRelease("Lock released: target lost")
 			end
 		end))
 		table.insert(targetConnections, targetPlayer.AncestryChanged:Connect(function()
 			local activeTarget = currentTarget
 			if lockActive and activeTarget ~= nil and activeTarget.player == targetPlayer and targetPlayer.Parent == nil then
-				stopLock("Lock released: target left")
+				autoSwitchOrRelease("Lock released: target left")
 			end
 		end))
 	end
@@ -558,6 +561,28 @@ local function adoptTarget(target: TargetInfo)
 	bindTargetConnections(target)
 	createMarker(target, target.worldDistance)
 	publishLockedState(nil)
+end
+
+-- The locked target is gone (defeated, lost, or left). With Auto-switch ON, keep the lock
+-- and move to the closest remaining target; otherwise (or if nobody else can be locked),
+-- release with the original notice.
+autoSwitchOrRelease = function(reason: string)
+	local activeTarget = currentTarget
+	if lockActive and autoSwitch and activeTarget ~= nil then
+		local localCharacter = lockedCharacter
+		local localHumanoid = lockedHumanoid
+		local localRoot = lockedRoot
+		if localCharacter ~= nil and localHumanoid ~= nil and localRoot ~= nil
+			and localHumanoid.Health > 0 and localHumanoid.Parent ~= nil and localRoot.Parent ~= nil then
+			local nextTarget = findClosestTarget(localCharacter, localRoot, activeTarget.character)
+			if nextTarget ~= nil then
+				adoptTarget(nextTarget)
+				setNotice("Auto-switched: " .. nextTarget.displayName)
+				return
+			end
+		end
+	end
+	stopLock(reason)
 end
 
 local function onRenderStep(deltaTime: number)
@@ -577,9 +602,13 @@ local function onRenderStep(deltaTime: number)
 		stopLock("Lock released: character defeated")
 		return
 	end
-	local invalidReason = getTargetInvalidReason(target)
+	local invalidReason, canAutoSwitch = getTargetInvalidReason(target)
 	if invalidReason ~= nil then
-		stopLock(invalidReason)
+		if canAutoSwitch then
+			autoSwitchOrRelease(invalidReason)
+		else
+			stopLock(invalidReason)
+		end
 		return
 	end
 
@@ -777,6 +806,14 @@ local function readExcludeTeammatesFromGui(): boolean
 	return Config.ExcludeTeammates
 end
 
+local function readAutoSwitchFromGui(): boolean
+	local raw = gui:GetAttribute("AutoSwitch")
+	if type(raw) == "boolean" then
+		return raw
+	end
+	return Config.AutoSwitch
+end
+
 local function shutdown()
 	if lockActive then
 		stopLock(nil)
@@ -802,6 +839,7 @@ local function startInjected()
 
 	applyToggleKey(readToggleKeyFromGui())
 	excludeTeammates = readExcludeTeammatesFromGui()
+	autoSwitch = readAutoSwitchFromGui()
 
 	captureWasActive = gui:GetAttribute("CapturingKey") == true
 	table.insert(injectConnections, gui:GetAttributeChangedSignal("CapturingKey"):Connect(function()
@@ -831,6 +869,9 @@ local function startInjected()
 		if target ~= nil and target.player ~= nil and Shared.isTeammate(player, target.player, true) then
 			stopLock("Lock released: teammate")
 		end
+	end))
+	table.insert(injectConnections, gui:GetAttributeChangedSignal("AutoSwitch"):Connect(function()
+		autoSwitch = readAutoSwitchFromGui()
 	end))
 	table.insert(injectConnections, toggleRequest.Event:Connect(function()
 		if UserInputService:GetFocusedTextBox() ~= nil then
