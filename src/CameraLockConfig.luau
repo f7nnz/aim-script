@@ -9,12 +9,14 @@ export type CameraLockConfig = {
 	TargetTag: string,
 	IncludeTaggedTargets: boolean,
 	ExcludeTeammates: boolean,
+	AutoSwitch: boolean,
 	NoticeDuration: number,
 
 	-- Input
 	DefaultToggleKey: Enum.KeyCode,
 	GamepadToggleKey: Enum.KeyCode,
 	InputSuppressSeconds: number,
+	AvoidHoldSeconds: number,
 
 	-- Camera framing
 	PivotHeight: number,
@@ -45,12 +47,14 @@ local CameraLockConfig: CameraLockConfig = table.freeze({
 	TargetTag = "CameraLockTarget", -- CollectionService tag for player-like NPC targets (optional)
 	IncludeTaggedTargets = true,    -- also treat tagged NPC models as targets next to real players
 	ExcludeTeammates = true,        -- start state of the panel's "Avoid teammates" toggle
+	AutoSwitch = false,             -- start state of the panel's "Auto-switch" toggle (switch to the next closest target when the locked one dies or is lost)
 	NoticeDuration = 3,             -- seconds a status notice stays before it clears
 
 	-- Input ------------------------------------------------------------------
 	DefaultToggleKey = Enum.KeyCode.Q,
 	GamepadToggleKey = Enum.KeyCode.ButtonR3,
 	InputSuppressSeconds = 0.2,     -- ignore toggle briefly after a keybind capture
+	AvoidHoldSeconds = 0.5,         -- seconds to hold a lobby row (touch, mouse, or gamepad A) to toggle avoid
 
 	-- Camera framing ---------------------------------------------------------
 	PivotHeight = 1.7,              -- studs above the player's HumanoidRootPart
