@@ -2,8 +2,8 @@
 --[[
 	CameraLockGuiClient (LocalScript) - StarterGui.CameraLockGui.CameraLockGuiClient
 	Owns the movable, collapsible glass panel, the lobby target list (click locks;
-	right-click or press-and-hold avoids), the avoid-teammates and auto-switch toggles,
-	keybind capture, and the on-screen lock button. Controller state is read from ScreenGui
+	right-click or press-and-hold avoids), the avoid-teammates, auto-switch, and auto-click
+	toggles, keybind capture, and the on-screen lock button. Controller state is read from ScreenGui
 	attributes and the LockedTarget ObjectValue; requests go through ReplicatedStorage
 	bindable events.
 ]]
@@ -57,6 +57,8 @@ local teamRow = requireChild(injectorPanel, "TeamRow", "Frame") :: Frame
 local teamToggleButton = requireChild(teamRow, "TeamToggleButton", "TextButton") :: TextButton
 local autoRow = requireChild(injectorPanel, "AutoRow", "Frame") :: Frame
 local autoToggleButton = requireChild(autoRow, "AutoToggleButton", "TextButton") :: TextButton
+local autoClickRow = requireChild(injectorPanel, "AutoClickRow", "Frame") :: Frame
+local autoClickToggleButton = requireChild(autoClickRow, "AutoClickToggleButton", "TextButton") :: TextButton
 local statusLabel = requireChild(injectorPanel, "StatusLabel", "TextLabel") :: TextLabel
 local lobbySection = requireChild(injectorPanel, "LobbySection", "Frame") :: Frame
 local playerList = requireChild(lobbySection, "PlayerList", "ScrollingFrame") :: ScrollingFrame
@@ -69,7 +71,7 @@ local lockedTargetValue = requireChild(gui, "LockedTarget", "ObjectValue") :: Ob
 LiquidGlass.attach(injectorPanel)
 LiquidGlass.attach(lockButton)
 
-local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, teamRow, autoRow, statusLabel, lobbySection }
+local bodyParts: { GuiObject } = { subtitle, injectButton, keyRow, teamRow, autoRow, autoClickRow, statusLabel, lobbySection }
 
 -- Palette tokens (kept in sync with CameraLockGuiBuilder and the authored StarterGui).
 local COLOR_ACCENT = Color3.fromRGB(255, 190, 80)
@@ -149,6 +151,14 @@ local function getAutoSwitch(): boolean
 	return Config.AutoSwitch
 end
 
+local function getAutoClick(): boolean
+	local value = gui:GetAttribute("AutoClick")
+	if type(value) == "boolean" then
+		return value
+	end
+	return Config.AutoClick
+end
+
 local function applyRowStyle(entry: LobbyEntry, isLocked: boolean)
 	local button = entry.button
 	local stroke = entry.stroke
@@ -216,6 +226,11 @@ local function render()
 	autoToggleButton.Text = if autoSwitch then "ON" else "OFF"
 	autoToggleButton.BackgroundColor3 = if autoSwitch then COLOR_ACCENT else COLOR_BUTTON
 	autoToggleButton.TextColor3 = if autoSwitch then COLOR_DARK_TEXT else COLOR_PRIMARY
+
+	local autoClick = getAutoClick()
+	autoClickToggleButton.Text = if autoClick then "ON" else "OFF"
+	autoClickToggleButton.BackgroundColor3 = if autoClick then COLOR_ACCENT else COLOR_BUTTON
+	autoClickToggleButton.TextColor3 = if autoClick then COLOR_DARK_TEXT else COLOR_PRIMARY
 
 	injectButton.Text = if injected then "Script Active" else "Inject Script"
 	injectButton.Active = not injected
@@ -553,6 +568,7 @@ end
 gui:SetAttribute("ToggleKey", Config.DefaultToggleKey.Name)
 gui:SetAttribute("ExcludeTeammates", Config.ExcludeTeammates)
 gui:SetAttribute("AutoSwitch", Config.AutoSwitch)
+gui:SetAttribute("AutoClick", Config.AutoClick)
 gui:SetAttribute("CapturingKey", false)
 gui:SetAttribute("InjectRequested", false)
 gui:SetAttribute("Injected", false)
@@ -563,7 +579,7 @@ gui:SetAttribute("Notice", "")
 lockedTargetValue.Value = nil
 Shared.clearAvoided()
 
-for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey", "ExcludeTeammates", "AutoSwitch" } do
+for _, attributeName in { "Injected", "Locked", "TargetName", "TargetDistance", "Notice", "CapturingKey", "ToggleKey", "ExcludeTeammates", "AutoSwitch", "AutoClick" } do
 	table.insert(connections, gui:GetAttributeChangedSignal(attributeName):Connect(function()
 		render()
 	end))
@@ -588,6 +604,10 @@ end))
 
 table.insert(connections, autoToggleButton.Activated:Connect(function()
 	gui:SetAttribute("AutoSwitch", not getAutoSwitch())
+end))
+
+table.insert(connections, autoClickToggleButton.Activated:Connect(function()
+	gui:SetAttribute("AutoClick", not getAutoClick())
 end))
 
 table.insert(connections, lockButton.Activated:Connect(function()
