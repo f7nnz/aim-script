@@ -109,6 +109,11 @@ local autoClickRayParams: RaycastParams? = nil
 local clickSenderKind: string? = nil
 local virtualInputObject: any = nil
 
+local function resetAutoClickCadence()
+	autoClickVisible = false
+	autoClickCooldown = 0
+end
+
 -- Pure helpers
 local function parseKeyCode(name: string): Enum.KeyCode?
 	local ok, value = pcall(function()
@@ -534,8 +539,7 @@ local function stopLock(noticeText: string?)
 	currentTarget = nil
 	markerUpdateTimer = 0
 	currentWorldDistance = 0
-	autoClickVisible = false
-	autoClickCooldown = 0
+	resetAutoClickCadence()
 	autoClickWarned = false
 	publishLockedState(noticeText)
 end
@@ -571,6 +575,8 @@ local function adoptTarget(target: TargetInfo)
 	currentTarget = target
 	markerUpdateTimer = 0
 	currentWorldDistance = target.worldDistance
+	-- A new target starts a fresh visible period, so its first click is immediate.
+	resetAutoClickCadence()
 	bindTargetConnections(target)
 	createMarker(target, target.worldDistance)
 	publishLockedState(nil)
@@ -626,8 +632,16 @@ local function getGlobalFunction(name: string): ClickGlobal?
 	return nil
 end
 
--- Executor fallback: mouse1press / mouse1release or mouse1click click at the real cursor.
+-- Executor fallback at the real cursor: mouse1click first (one complete click), then
+-- mouse1press + mouse1release.
 local function tryExecutorCursorClick(): ClickResult
+	local click = getGlobalFunction("mouse1click")
+	if click ~= nil then
+		local ok = pcall(click)
+		if ok then
+			return "sent"
+		end
+	end
 	local press = getGlobalFunction("mouse1press")
 	local release = getGlobalFunction("mouse1release")
 	if press ~= nil and release ~= nil then
@@ -635,13 +649,6 @@ local function tryExecutorCursorClick(): ClickResult
 			press()
 			release()
 		end)
-		if ok then
-			return "sent"
-		end
-	end
-	local click = getGlobalFunction("mouse1click")
-	if click ~= nil then
-		local ok = pcall(click)
 		if ok then
 			return "sent"
 		end
@@ -789,21 +796,18 @@ end
 
 local function updateAutoClick(deltaTime: number, camera: Camera, target: TargetInfo, targetHead: Vector3, localCharacter: Model)
 	if not autoClick or not lockActive then
-		autoClickVisible = false
-		autoClickCooldown = 0
+		resetAutoClickCadence()
 		return
 	end
 	local visible, viewportPoint = isTargetVisible(camera, target, targetHead, localCharacter)
 	if not visible or isViewportPointOverOurGui(viewportPoint) then
-		autoClickVisible = false
-		autoClickCooldown = 0
+		resetAutoClickCadence()
 		return
 	end
 	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
 		-- The left button is already down (the player is holding or dragging it). Pressing it
 		-- again would fail, so wait for the release and click at once after it.
-		autoClickVisible = false
-		autoClickCooldown = 0
+		resetAutoClickCadence()
 		return
 	end
 	if autoClickVisible then
@@ -1088,8 +1092,7 @@ local function startInjected()
 	excludeTeammates = readExcludeTeammatesFromGui()
 	autoSwitch = readAutoSwitchFromGui()
 	autoClick = readAutoClickFromGui()
-	autoClickVisible = false
-	autoClickCooldown = 0
+	resetAutoClickCadence()
 	autoClickWarned = false
 
 	captureWasActive = gui:GetAttribute("CapturingKey") == true
@@ -1127,8 +1130,7 @@ local function startInjected()
 	table.insert(injectConnections, gui:GetAttributeChangedSignal("AutoClick"):Connect(function()
 		autoClick = readAutoClickFromGui()
 		if not autoClick then
-			autoClickVisible = false
-			autoClickCooldown = 0
+			resetAutoClickCadence()
 			autoClickWarned = false
 		end
 	end))
