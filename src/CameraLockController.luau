@@ -2,9 +2,11 @@
 -- CameraLockController (LocalScript) - StarterPlayer.StarterPlayerScripts.CameraLockController
 -- Dormant until InjectRequested. Locks the closest target (or a lobby pick) until release.
 -- Skips teammates (while Avoid teammates is ON) and manually avoided targets.
+-- Auto-click (while ON) left-clicks the locked target when it is visible on screen.
 
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -48,6 +50,7 @@ local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 1
 local UPDATE_INTERVAL = 0.1
 local EPSILON = 1e-3
 local MAX_TURN_PITCH = math.rad(80)
+local AUTO_CLICK_INTERVAL = math.max(Config.AutoClickInterval, 0.05)
 
 -- Types
 type TargetInfo = {
@@ -95,9 +98,16 @@ local suppressUntil = 0
 local toggleKeyCode: Enum.KeyCode = Config.DefaultToggleKey
 local excludeTeammates: boolean = Config.ExcludeTeammates
 local autoSwitch: boolean = Config.AutoSwitch
+local autoClick: boolean = Config.AutoClick
 local captureWasActive = false
 local injected = false
 local noticeToken = 0
+local autoClickVisible = false
+local autoClickCooldown = 0
+local autoClickWarned = false
+local autoClickRayParams: RaycastParams? = nil
+local clickSenderKind: string? = nil
+local virtualInputObject: any = nil
 
 -- Pure helpers
 local function parseKeyCode(name: string): Enum.KeyCode?
@@ -524,6 +534,9 @@ local function stopLock(noticeText: string?)
 	currentTarget = nil
 	markerUpdateTimer = 0
 	currentWorldDistance = 0
+	autoClickVisible = false
+	autoClickCooldown = 0
+	autoClickWarned = false
 	publishLockedState(noticeText)
 end
 
@@ -585,6 +598,231 @@ autoSwitchOrRelease = function(reason: string)
 	stopLock(reason)
 end
 
+-- Auto-click ------------------------------------------------------------------
+-- Left-clicks the locked target while it is visible on screen: its head is inside the
+-- viewport and a ray from the camera to the head hits nothing before it except the local
+-- character (ignored) and the target's own parts. Only solid parts (CanCollide = true)
+-- block the ray, so invisible trigger zones do not count as walls. Clicks pause while the
+-- target's screen point is under this panel or the lock button, and while the left mouse
+-- button is already held. The first click of each visible period is immediate; later
+-- clicks follow every AUTO_CLICK_INTERVAL seconds.
+
+type ClickResult = "sent" | "skipped" | "unavailable"
+type ClickGlobal = (...any) -> ...any
+
+local autoClickPanel = gui:FindFirstChild("InjectorPanel")
+local autoClickLockButton = gui:FindFirstChild("LockButton")
+
+local function getGlobalFunction(name: string): ClickGlobal?
+	local ok, env = pcall(function()
+		return getfenv(1)
+	end)
+	if ok and type(env) == "table" then
+		local fn = (env :: { [string]: any })[name]
+		if type(fn) == "function" then
+			return fn
+		end
+	end
+	return nil
+end
+
+-- Executor fallback: mouse1press / mouse1release or mouse1click click at the real cursor.
+local function tryExecutorCursorClick(): ClickResult
+	local press = getGlobalFunction("mouse1press")
+	local release = getGlobalFunction("mouse1release")
+	if press ~= nil and release ~= nil then
+		local ok = pcall(function()
+			press()
+			release()
+		end)
+		if ok then
+			return "sent"
+		end
+	end
+	local click = getGlobalFunction("mouse1click")
+	if click ~= nil then
+		local ok = pcall(click)
+		if ok then
+			return "sent"
+		end
+	end
+	return "unavailable"
+end
+
+-- Executor path: VirtualInputManager sends mouse events at the given screen position.
+local function tryVirtualInputManagerClick(position: Vector2): boolean
+	local ok, virtualInputManager = pcall(function()
+		return (game :: any):GetService("VirtualInputManager")
+	end)
+	if not ok or virtualInputManager == nil then
+		return false
+	end
+	local x = math.floor(position.X + 0.5)
+	local y = math.floor(position.Y + 0.5)
+	local pressed = pcall(function()
+		virtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+	end)
+	if not pressed then
+		return false
+	end
+	pcall(function()
+		virtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+	end)
+	return true
+end
+
+-- Official path (Studio Play, and clients that support it): CreateVirtualInput sends real
+-- input through UserInputService at the given viewport position.
+local function tryVirtualInputClick(position: Vector2): boolean
+	local virtualInput = virtualInputObject
+	if virtualInput == nil then
+		local ok, created = pcall(function()
+			return (UserInputService :: any):CreateVirtualInput()
+		end)
+		if not ok or created == nil then
+			return false
+		end
+		virtualInput = created
+		virtualInputObject = created
+	end
+	local pressed = pcall(function()
+		virtualInput:SendMouseButton(position, Enum.UserInputType.MouseButton1, true, 0)
+	end)
+	if not pressed then
+		virtualInputObject = nil
+		return false
+	end
+	pcall(function()
+		virtualInput:SendMouseButton(position, Enum.UserInputType.MouseButton1, false, 0)
+	end)
+	return true
+end
+
+local function isGuiPointOver(guiPoint: Vector2, element: Instance?): boolean
+	if element == nil or not element:IsA("GuiObject") or not element.Visible or not element:IsDescendantOf(gui) then
+		return false
+	end
+	local topLeft = element.AbsolutePosition
+	local size = element.AbsoluteSize
+	return guiPoint.X >= topLeft.X and guiPoint.X <= topLeft.X + size.X
+		and guiPoint.Y >= topLeft.Y and guiPoint.Y <= topLeft.Y + size.Y
+end
+
+-- Viewport points (WorldToViewportPoint) are full-screen pixels; GUI AbsolutePosition is
+-- measured from below the top bar, so subtract the GUI inset before comparing.
+local function isViewportPointOverOurGui(viewportPoint: Vector2): boolean
+	local inset = GuiService:GetGuiInset()
+	local guiPoint = Vector2.new(viewportPoint.X - inset.X, viewportPoint.Y - inset.Y)
+	return isGuiPointOver(guiPoint, autoClickPanel) or isGuiPointOver(guiPoint, autoClickLockButton)
+end
+
+local function isCursorOverOurGui(): boolean
+	return isViewportPointOverOurGui(UserInputService:GetMouseLocation())
+end
+
+local function sendAutoClick(viewportPoint: Vector2): ClickResult
+	local position = Vector2.new(math.floor(viewportPoint.X + 0.5), math.floor(viewportPoint.Y + 0.5))
+	local kind = clickSenderKind
+	if kind == "virtualInputManager" then
+		if tryVirtualInputManagerClick(position) then
+			return "sent"
+		end
+		clickSenderKind = nil
+	elseif kind == "virtualInput" then
+		if tryVirtualInputClick(position) then
+			return "sent"
+		end
+		clickSenderKind = nil
+	elseif kind == "cursor" then
+		if isCursorOverOurGui() then
+			return "skipped"
+		end
+		if tryExecutorCursorClick() == "sent" then
+			return "sent"
+		end
+		clickSenderKind = nil
+	end
+	-- First use, or the remembered method failed: try each method in order.
+	if tryVirtualInputManagerClick(position) then
+		clickSenderKind = "virtualInputManager"
+		return "sent"
+	end
+	if tryVirtualInputClick(position) then
+		clickSenderKind = "virtualInput"
+		return "sent"
+	end
+	if isCursorOverOurGui() then
+		return "skipped"
+	end
+	if tryExecutorCursorClick() == "sent" then
+		clickSenderKind = "cursor"
+		return "sent"
+	end
+	return "unavailable"
+end
+
+local function isTargetVisible(camera: Camera, target: TargetInfo, targetHead: Vector3, localCharacter: Model): (boolean, Vector2)
+	local viewportVector, inViewport = camera:WorldToViewportPoint(targetHead)
+	if not inViewport or viewportVector.Z <= 0 then
+		return false, Vector2.zero
+	end
+	local viewportSize = camera.ViewportSize
+	if viewportVector.X < 0 or viewportVector.X > viewportSize.X or viewportVector.Y < 0 or viewportVector.Y > viewportSize.Y then
+		return false, Vector2.zero
+	end
+	local rayParams = autoClickRayParams
+	if rayParams == nil then
+		rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		rayParams.RespectCanCollide = true
+		rayParams.IgnoreWater = true
+		autoClickRayParams = rayParams
+	end
+	rayParams.FilterDescendantsInstances = { localCharacter }
+	local origin = camera.CFrame.Position
+	local hit = Workspace:Raycast(origin, targetHead - origin, rayParams)
+	if hit ~= nil and not hit.Instance:IsDescendantOf(target.character) then
+		return false, Vector2.zero
+	end
+	return true, Vector2.new(viewportVector.X, viewportVector.Y)
+end
+
+local function updateAutoClick(deltaTime: number, camera: Camera, target: TargetInfo, targetHead: Vector3, localCharacter: Model)
+	if not autoClick or not lockActive then
+		autoClickVisible = false
+		autoClickCooldown = 0
+		return
+	end
+	local visible, viewportPoint = isTargetVisible(camera, target, targetHead, localCharacter)
+	if not visible or isViewportPointOverOurGui(viewportPoint) then
+		autoClickVisible = false
+		autoClickCooldown = 0
+		return
+	end
+	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		-- The left button is already down (the player is holding or dragging it). Pressing it
+		-- again would fail, so wait for the release and click at once after it.
+		autoClickVisible = false
+		autoClickCooldown = 0
+		return
+	end
+	if autoClickVisible then
+		autoClickCooldown -= math.max(deltaTime, 0)
+		if autoClickCooldown > 0 then
+			return
+		end
+	else
+		-- First frame the target is visible: click at once.
+		autoClickVisible = true
+	end
+	autoClickCooldown = AUTO_CLICK_INTERVAL
+	local result = sendAutoClick(viewportPoint)
+	if result == "unavailable" and not autoClickWarned then
+		autoClickWarned = true
+		setNotice("Auto-click unavailable: no click method")
+	end
+end
+
 local function onRenderStep(deltaTime: number)
 	if not lockActive then
 		return
@@ -619,6 +857,7 @@ local function onRenderStep(deltaTime: number)
 	local forward = if lockFirstPerson
 		then CameraRig.applyFirstPerson(camera, localHumanoid, localRoot, targetHead)
 		else CameraRig.applyThirdPerson(camera, localRoot, targetHead, worldDistance)
+	updateAutoClick(deltaTime, camera, target, targetHead, localCharacter)
 
 	local rootPosition = localRoot.Position
 	local headOffset = targetHead - rootPosition
@@ -814,6 +1053,14 @@ local function readAutoSwitchFromGui(): boolean
 	return Config.AutoSwitch
 end
 
+local function readAutoClickFromGui(): boolean
+	local raw = gui:GetAttribute("AutoClick")
+	if type(raw) == "boolean" then
+		return raw
+	end
+	return Config.AutoClick
+end
+
 local function shutdown()
 	if lockActive then
 		stopLock(nil)
@@ -840,6 +1087,10 @@ local function startInjected()
 	applyToggleKey(readToggleKeyFromGui())
 	excludeTeammates = readExcludeTeammatesFromGui()
 	autoSwitch = readAutoSwitchFromGui()
+	autoClick = readAutoClickFromGui()
+	autoClickVisible = false
+	autoClickCooldown = 0
+	autoClickWarned = false
 
 	captureWasActive = gui:GetAttribute("CapturingKey") == true
 	table.insert(injectConnections, gui:GetAttributeChangedSignal("CapturingKey"):Connect(function()
@@ -872,6 +1123,14 @@ local function startInjected()
 	end))
 	table.insert(injectConnections, gui:GetAttributeChangedSignal("AutoSwitch"):Connect(function()
 		autoSwitch = readAutoSwitchFromGui()
+	end))
+	table.insert(injectConnections, gui:GetAttributeChangedSignal("AutoClick"):Connect(function()
+		autoClick = readAutoClickFromGui()
+		if not autoClick then
+			autoClickVisible = false
+			autoClickCooldown = 0
+			autoClickWarned = false
+		end
 	end))
 	table.insert(injectConnections, toggleRequest.Event:Connect(function()
 		if UserInputService:GetFocusedTextBox() ~= nil then
