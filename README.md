@@ -58,6 +58,16 @@ bundle in memory, and runs it in the current game.
   and row highlight follow the new target. When nobody else can be locked, the lock
   releases. Releasing the lock yourself, avoiding the locked target, and the teammate
   rule still release the lock. The starting state comes from `AutoSwitch` in the config.
+- **Auto-click toggle.** The panel has an **Auto-click** button that switches between
+  `OFF` (default) and `ON`. While ON and a lock is active, the script left-clicks at the
+  locked target's head on screen. It clicks only while the target is visible on your
+  screen: the head must be inside the viewport in front of the camera, and nothing solid
+  may be between the camera and the head (the target's own parts and your character do
+  not block it). Clicks pause when the target is behind a wall, off screen, under the
+  panel or the lock button, or while you hold the left mouse button. The first click of
+  each visible period is immediate; later clicks come every 0.5 s (two clicks per
+  second, `AutoClickInterval`). Works in first and third person. The starting state comes
+  from `AutoClick` in the config.
 - **Liquid glass GUI.** The panel and the on-screen lock button are smoked glass with a
   light top sheen, a soft rim, and rounded corners. Behind each one sits a thin
   camera-facing `Glass` pane that bends the live scene like a lens, tinted by a
@@ -100,6 +110,7 @@ bundle in memory, and runs it in the current game.
 | Avoid / un-avoid a person | Right-click a name in the lobby list, or press and hold a row for half a second (touch, mouse, or gamepad `A` on the selected row) — toggles; the row shows `Name  (avoided)` in red while avoided |
 | Avoid teammates | Click the `ON` / `OFF` button next to **Avoid teammates** (`ON` skips players on your Team; default `ON`) |
 | Auto-switch | Click the `ON` / `OFF` button next to **Auto-switch** (`ON` moves the lock to the closest remaining target when the locked one dies, leaves, or is removed; default `OFF`) |
+| Auto-click | Click the `ON` / `OFF` button next to **Auto-click** (`ON` left-clicks the locked target while it is visible on screen; first click immediate, then two clicks per second; default `OFF`) |
 | Change toggle key | Click the key button (`Q`), then press any key. `Esc`, gamepad `B`, or clicking it again cancels. |
 | Move the panel | Drag the title bar |
 | Collapse / expand | Click `-` / `+` in the title bar |
@@ -120,8 +131,8 @@ rebuilds.
 | `src/CameraLockCamera.luau` | ModuleScript: camera placement (third-person shoulder boom and first-person eye view) and hiding the local character in first person. |
 | `src/CameraLockLiquidGlass.luau` | ModuleScript: client-side liquid glass panes (camera-facing `Glass` parts with rounded corners and a `Highlight` tint) placed behind GUI elements. |
 | `src/CameraLockGuiBuilder.luau` | ModuleScript: builds the `CameraLockGui` ScreenGui hierarchy in code. |
-| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list (click locks; right-click or press-and-hold avoids), avoid-teammates and auto-switch toggles, keybind capture, on-screen lock button, glass attachment. |
-| `src/CameraLockController.luau` | LocalScript: input binding, target selection (skips teammates and avoided targets), auto-switch on target loss, camera, body turn, marker, release/restore. |
+| `src/CameraLockGuiClient.luau` | LocalScript: movable/collapsible panel, lobby list (click locks; right-click or press-and-hold avoids), avoid-teammates, auto-switch, and auto-click toggles, keybind capture, on-screen lock button, glass attachment. |
+| `src/CameraLockController.luau` | LocalScript: input binding, target selection (skips teammates and avoided targets), auto-switch on target loss, camera, body turn, marker, auto-click (clicks the locked target while it is visible on screen), release/restore. |
 
 ## Settings (`src/CameraLockConfig.luau`)
 
@@ -131,6 +142,8 @@ rebuilds.
 | `IncludeTaggedTargets` | `true` | Also allow models with `TargetTag` (with a Humanoid) as targets. Set to `false` for players only. |
 | `ExcludeTeammates` | `true` | Starting state of the panel's **Avoid teammates** toggle (`ON` skips players on your Team when both players have one) |
 | `AutoSwitch` | `false` | Starting state of the panel's **Auto-switch** toggle (move the lock to the closest remaining target when the locked one dies, leaves, or is removed) |
+| `AutoClick` | `false` | Starting state of the panel's **Auto-click** toggle (left-click the locked target while it is visible on screen) |
+| `AutoClickInterval` | `0.5` | Seconds between auto-clicks after the first (0.5 = two clicks per second; the first click of each visible period is immediate; values below 0.05 are treated as 0.05) |
 | `NoticeDuration` | `3` | Seconds a status notice stays before clearing |
 | `DefaultToggleKey` | `Q` | Starting lock key |
 | `GamepadToggleKey` | `ButtonR3` | Always-bound gamepad toggle |
@@ -194,6 +207,25 @@ rebuilds.
   row. Moving the pointer more than a few pixels, or dragging a finger to scroll the
   list, cancels the hold without changing the list. If the list rebuilds while you hold
   a row (for example, a player joins), the hold is dropped.
+- **Auto-click** works only while a lock is active and clicks at the locked target's head
+  (the screen point the lock camera aims at, normally the viewport center). A click is
+  sent only when the target is visible on your screen: `Camera:WorldToViewportPoint(head)`
+  must report the head inside the viewport in front of the camera, and a
+  `Workspace:Raycast` from the camera to the head must hit nothing before it except the
+  target's own parts (your character is ignored). The ray uses `RespectCanCollide = true`,
+  so only solid parts (`CanCollide = true`) count as walls; invisible trigger zones and
+  non-colliding decorations do not block clicks. Clicks also pause while the target's
+  screen point is under the script panel or the lock button and while the left mouse
+  button is already held; the first click after a pause is immediate. The click is a real
+  left click at the target's screen point, so the game's equipped Tool and click handlers
+  respond to it like a normal click. The starting state of the button comes from
+  `AutoClick` in the config; the button and its interval are session-only.
+- Click methods tried, in order: `VirtualInputManager:SendMouseButtonEvent` (executor
+  only; Studio refuses it), `UserInputService:CreateVirtualInput()` (works in Studio
+  Play; may be refused on live clients), then the executor's `mouse1press` /
+  `mouse1release` or `mouse1click` at the real cursor (skipped while the cursor is over
+  the panel or lock button). The working method is remembered until it fails; when none
+  works, the panel shows "Auto-click unavailable: no click method" once per lock.
 - The liquid glass panes are `Glass` parts placed in the local player's `Workspace`
   2 studs in front of the camera, so only you see them. They need a high graphics
   quality level to render with refraction (Studio Play and high-quality clients);
@@ -327,3 +359,69 @@ rebuilds.
   with a controller); hold-to-avoid on a real second
   player's row; a real second player, real `Teams` membership, right-click on a real
   player's row, R6 / `Motor6D` avatars, and low-graphics appearance.
+
+### Auto-click and final revision (solo Studio Play, place version 51)
+
+- **Panel and switch:** the expanded panel is 300 × 451 px with rows in order: title,
+  subtitle, Inject, Toggle key, Avoid teammates, Auto-switch, Auto-click, status, lobby
+  section. **Auto-click** starts `OFF` (`AutoClick = false`); clicking it set it `ON`
+  (attribute `true`, amber button, text "ON") and a later click set it `OFF` (dark button,
+  text "OFF") while the lock stayed active; no clicks were sent while it was `OFF`
+  (0 in 0.9 s).
+- **Click cadence:** with `DummyPlayer` locked and a client-created probe Tool equipped
+  (logging `Tool.Activated`, `Mouse.Button1Down/Up`, and `UserInputService`
+  `InputBegan/Ended` for mouse button 1), clicking **Auto-click** `ON` sent the first
+  click 17 ms later and the next 0.501 s after that. The probe logged `Tool.Activated`,
+  `TOOL_MOUSE_DOWN/UP`, and `UIS_DOWN/UP` at (567, 267) GUI pixels (the target head at
+  viewport (567, 324.5) minus the 58 px top inset) with `gameProcessed = false`, and the
+  status stayed "Locked: DummyPlayer - 16 studs". Automatic clicks continued every
+  0.496–0.521 s for the rest of the session (logged through the probe Tool) without
+  missed or doubled clicks.
+- **Wall (occlusion):** a server-created anchored, colliding wall (16 × 12 × 1 at
+  (0, 8, -10); created at 2701.706, destroyed at 2703.015) between the camera and
+  `DummyPlayer`'s head stopped the clicks completely (last click 2701.287, none while the
+  wall existed) while the target stayed on screen (viewport (567, 324.5),
+  `onScreen = true`). The first click came 0.055 s after the wall was destroyed
+  (2703.070), followed by the 0.5 s cadence (0.501–0.517 s). The lock and status did not
+  change.
+- **Off screen:** in first person (`CameraMode = LockFirstPerson`, character hidden) the
+  server anchored the local root and moved the anchored `DummyPlayer` so its head sat at
+  the camera position (distance 0.00005 studs). `WorldToViewportPoint` returned
+  (1370, 1460, 0.00002) with `onScreen = false`, and 0 clicks were sent for 1.2 s (probe
+  lines 1039 → 1039) while the lock stayed active. After the server restored the dummy to
+  (0, 3, -20) at 2496.675, the first click came 0.08 s later (2496.754), then every
+  0.496–0.517 s.
+- **Left mouse held:** with auto-click running, a `CreateVirtualInput` left-button hold at
+  viewport (700, 500) for 1.217 s (2365.830 → 2367.047) paused the automatic clicks (none
+  during the hold), showed no "Auto-click unavailable" notice, kept the status line, and
+  the first automatic click came 0.016 s after the release (2367.063), then the 0.5 s
+  cadence.
+- **Panel over the target:** a VirtualInput mouse drag moved the panel from (16, 16) to
+  (516, 124), putting the target's screen point (567, 266.5 GUI) under the panel: 0
+  automatic clicks were sent in 0.6 s after the drag was released. Dragging the panel
+  back to (16, 16) resumed at once: the first click came 0.033 s after the release
+  (2729.653 after 2729.620), the next 0.517 s later, with no notice.
+- **Lock toggle while ON:** pressing `Q` (VirtualInput key) released the lock
+  (`Locked = false`, camera `Custom`) and stopped the clicks (0 in 1.1 s); pressing `Q`
+  again locked `DummyPlayer2` ("Locked: DummyPlayer2 - 16 studs", camera `Scriptable`) and
+  sent the first click 0.031 s after the key press, the next 0.502 s later.
+- **Console:** no script errors (the three pre-existing
+  `ContentId: rbxassetid://203785492` lines and one Roblox Studio assistant MCP-tool
+  notice about resetting the camera type after `execute_luau`).
+- **Sources:** the cloud-saved place (version 51) holds byte-identical Studio copies of
+  all seven staged sources (DJB2 hash match on Source: Config 3,926 B, Shared 5,660 B,
+  Camera 4,723 B, LiquidGlass 11,099 B, GuiBuilder 20,679 B, GuiClient 26,099 B,
+  Controller 37,881 B). All seven `src/*.luau` files and `loadstring.lua` compile with
+  `luau-compile`; the local mirror of the loader assembled a 115,724-byte, 3,309-line
+  bundle that compiled (not run in Play in this revision; `loadstring.lua`, Shared,
+  Camera, and LiquidGlass are unchanged).
+- **Screenshot reviewed:** a Studio Play view (place version 51) of the panel with the
+  **Auto-click** row `ON`, "Locked: DummyPlayer2 - 16 studs", the highlighted lobby row,
+  the marker ring, and **RELEASE LOCK**.
+- **Not verified:** the executor-only click paths (`VirtualInputManager:SendMouseButtonEvent`
+  and `mouse1press`/`mouse1release`/`mouse1click`; Studio Play refuses them, so only the
+  `CreateVirtualInput` path ran live), the "Auto-click unavailable" notice, auto-click in a
+  live game with a real second player and real game tools (the probe Tool was
+  client-created), a non-colliding decorative part between the camera and the target
+  (the solid wall ray hit was observed), and the loader bundle running this revision in
+  Play.
