@@ -372,10 +372,47 @@ function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
 	addCorner(autoToggleButton, UDim.new(0, 9))
 	addRim(autoToggleButton, 1, 0.5, 0.78)
 
+	-- Auto-click toggle row --------------------------------------------------
+	local clickRow = create("Frame", panel, "AutoClickRow")
+	clickRow.AnchorPoint = Vector2.new(0, 0)
+	clickRow.Position = UDim2.new(0, 0, 0, 0)
+	clickRow.Size = UDim2.new(1, 0, 0, 30)
+	clickRow.AutomaticSize = Enum.AutomaticSize.None
+	clickRow.BackgroundTransparency = 1
+	clickRow.BorderSizePixel = 0
+	clickRow.ClipsDescendants = false
+	clickRow.Visible = true
+	clickRow.ZIndex = 1
+	clickRow.LayoutOrder = 6
+	clickRow.Active = false
+	clickRow.Style = Enum.FrameStyle.Custom
+
+	local clickCaption = makeLabel(clickRow, "ClickCaption", "Auto-click")
+	clickCaption.Size = UDim2.new(1, -100, 1, 0)
+	clickCaption.LayoutOrder = 0
+	clickCaption.TextSize = 13
+	clickCaption.TextColor3 = COLOR_PRIMARY
+	clickCaption.TextStrokeTransparency = 0.6
+	clickCaption.TextXAlignment = Enum.TextXAlignment.Left
+	clickCaption.TextYAlignment = Enum.TextYAlignment.Center
+
+	local clickToggleButton = makeButton(clickRow, "AutoClickToggleButton", "OFF")
+	clickToggleButton.AnchorPoint = Vector2.new(1, 0.5)
+	clickToggleButton.Position = UDim2.new(1, 0, 0.5, 0)
+	clickToggleButton.Size = UDim2.new(0, 96, 0, 28)
+	clickToggleButton.LayoutOrder = 0
+	clickToggleButton.BackgroundColor3 = COLOR_BUTTON
+	clickToggleButton.BackgroundTransparency = 0.12
+	clickToggleButton.Font = Enum.Font.GothamBold
+	clickToggleButton.TextSize = 13
+	clickToggleButton.TextColor3 = COLOR_PRIMARY
+	addCorner(clickToggleButton, UDim.new(0, 9))
+	addRim(clickToggleButton, 1, 0.5, 0.78)
+
 	-- Status -----------------------------------------------------------------
 	local statusLabel = makeLabel(panel, "StatusLabel", "Not injected. Press Inject Script.")
 	statusLabel.Size = UDim2.new(1, 0, 0, 16)
-	statusLabel.LayoutOrder = 6
+	statusLabel.LayoutOrder = 7
 	statusLabel.TextSize = 12
 	statusLabel.TextColor3 = COLOR_MUTED
 	statusLabel.TextStrokeTransparency = 0.72
@@ -395,7 +432,7 @@ function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
 	lobbySection.ClipsDescendants = false
 	lobbySection.Visible = true
 	lobbySection.ZIndex = 1
-	lobbySection.LayoutOrder = 7
+	lobbySection.LayoutOrder = 8
 	lobbySection.Active = false
 	lobbySection.Style = Enum.FrameStyle.Custom
 	addCorner(lobbySection, UDim.new(0, 12))
@@ -480,6 +517,7 @@ function CameraLockGuiBuilder.build(parent: Instance): ScreenGui
 	gui:SetAttribute("ToggleKey", "Q")
 	gui:SetAttribute("ExcludeTeammates", true)
 	gui:SetAttribute("AutoSwitch", false)
+	gui:SetAttribute("AutoClick", false)
 	gui:SetAttribute("TargetName", "")
 	gui:SetAttribute("TargetDistance", 0)
 	gui:SetAttribute("Notice", "")
