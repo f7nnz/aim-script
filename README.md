@@ -216,14 +216,17 @@ rebuilds.
   so only solid parts (`CanCollide = true`) count as walls; invisible trigger zones and
   non-colliding decorations do not block clicks. Clicks also pause while the target's
   screen point is under the script panel or the lock button and while the left mouse
-  button is already held; the first click after a pause is immediate. The click is a real
-  left click at the target's screen point, so the game's equipped Tool and click handlers
-  respond to it like a normal click. The starting state of the button comes from
-  `AutoClick` in the config; the button and its interval are session-only.
+  button is already held; the first click after a pause, and the first click on a newly
+  adopted target (Auto-switch or a lobby re-target), is immediate. The click is a real
+  left click — at the target's screen point for the `VirtualInputManager` and
+  `CreateVirtualInput` paths, and at the cursor for the `mouse1*` fallback — so the game's
+  equipped Tool and click handlers respond to it like a normal click. The starting state
+  of the button comes from `AutoClick` in the config; the button and its interval are
+  session-only.
 - Click methods tried, in order: `VirtualInputManager:SendMouseButtonEvent` (executor
   only; Studio refuses it), `UserInputService:CreateVirtualInput()` (works in Studio
-  Play; may be refused on live clients), then the executor's `mouse1press` /
-  `mouse1release` or `mouse1click` at the real cursor (skipped while the cursor is over
+  Play; may be refused on live clients), then the executor's `mouse1click` or
+  `mouse1press` + `mouse1release` at the real cursor (skipped while the cursor is over
   the panel or lock button). The working method is remembered until it fails; when none
   works, the panel shows "Auto-click unavailable: no click method" once per lock.
 - The liquid glass panes are `Glass` parts placed in the local player's `Workspace`
@@ -360,66 +363,93 @@ rebuilds.
   player's row; a real second player, real `Teams` membership, right-click on a real
   player's row, R6 / `Motor6D` avatars, and low-graphics appearance.
 
-### Auto-click and final revision (solo Studio Play, place version 51)
+### Auto-click (solo Studio Play, place version 52; main checks on version 51)
 
-- **Panel and switch:** the expanded panel is 300 × 451 px with rows in order: title,
+- **Panel and switch (version 51):** the expanded panel is 300 × 451 px with rows in order: title,
   subtitle, Inject, Toggle key, Avoid teammates, Auto-switch, Auto-click, status, lobby
   section. **Auto-click** starts `OFF` (`AutoClick = false`); clicking it set it `ON`
   (attribute `true`, amber button, text "ON") and a later click set it `OFF` (dark button,
   text "OFF") while the lock stayed active; no clicks were sent while it was `OFF`
   (0 in 0.9 s).
-- **Click cadence:** with `DummyPlayer` locked and a client-created probe Tool equipped
-  (logging `Tool.Activated`, `Mouse.Button1Down/Up`, and `UserInputService`
-  `InputBegan/Ended` for mouse button 1), clicking **Auto-click** `ON` sent the first
-  click 17 ms later and the next 0.501 s after that. The probe logged `Tool.Activated`,
-  `TOOL_MOUSE_DOWN/UP`, and `UIS_DOWN/UP` at (567, 267) GUI pixels (the target head at
-  viewport (567, 324.5) minus the 58 px top inset) with `gameProcessed = false`, and the
-  status stayed "Locked: DummyPlayer - 16 studs". Automatic clicks continued every
-  0.496–0.521 s for the rest of the session (logged through the probe Tool) without
-  missed or doubled clicks.
-- **Wall (occlusion):** a server-created anchored, colliding wall (16 × 12 × 1 at
+- **Click cadence (version 51):** with `DummyPlayer` locked, clicking **Auto-click** `ON`
+  sent the first click 17 ms after the toggle click (UIS_DOWN at 2693.686 after the
+  toggle's 2693.669) and the next 0.501 s later, and the status stayed "Locked: DummyPlayer
+  - 16 studs". Automatic clicks continued every 0.496–0.521 s for the rest of the
+  session without missed or doubled clicks. In an earlier version 51 session with a
+  client-created probe Tool equipped (logging `Tool.Activated`, `Mouse.Button1Down/Up`,
+  and `UserInputService.InputBegan/Ended` for mouse button 1; status "Locked: DummyPlayer
+  - 17 studs"), the probe logged `Tool.Activated`, `TOOL_MOUSE_DOWN/UP`, and
+  `UIS_DOWN/UP` at (567, 267) GUI pixels (the target head at viewport (567, 324.5) minus
+  the 58 px top inset) with `gameProcessed = false`.
+- **Wall (occlusion, version 51):** a server-created anchored, colliding wall (16 × 12 × 1 at
   (0, 8, -10); created at 2701.706, destroyed at 2703.015) between the camera and
   `DummyPlayer`'s head stopped the clicks completely (last click 2701.287, none while the
   wall existed) while the target stayed on screen (viewport (567, 324.5),
   `onScreen = true`). The first click came 0.055 s after the wall was destroyed
   (2703.070), followed by the 0.5 s cadence (0.501–0.517 s). The lock and status did not
   change.
-- **Off screen:** in first person (`CameraMode = LockFirstPerson`, character hidden) the
+- **Off screen (version 51):** in first person (`CameraMode = LockFirstPerson`, character hidden) the
   server anchored the local root and moved the anchored `DummyPlayer` so its head sat at
   the camera position (distance 0.00005 studs). `WorldToViewportPoint` returned
   (1370, 1460, 0.00002) with `onScreen = false`, and 0 clicks were sent for 1.2 s (probe
   lines 1039 → 1039) while the lock stayed active. After the server restored the dummy to
   (0, 3, -20) at 2496.675, the first click came 0.08 s later (2496.754), then every
   0.496–0.517 s.
-- **Left mouse held:** with auto-click running, a `CreateVirtualInput` left-button hold at
+- **Left mouse held (version 51):** with auto-click running, a `CreateVirtualInput` left-button hold at
   viewport (700, 500) for 1.217 s (2365.830 → 2367.047) paused the automatic clicks (none
   during the hold), showed no "Auto-click unavailable" notice, kept the status line, and
   the first automatic click came 0.016 s after the release (2367.063), then the 0.5 s
   cadence.
-- **Panel over the target:** a VirtualInput mouse drag moved the panel from (16, 16) to
+- **Panel over the target (version 51):** a VirtualInput mouse drag moved the panel from (16, 16) to
   (516, 124), putting the target's screen point (567, 266.5 GUI) under the panel: 0
   automatic clicks were sent in 0.6 s after the drag was released. Dragging the panel
   back to (16, 16) resumed at once: the first click came 0.033 s after the release
   (2729.653 after 2729.620), the next 0.517 s later, with no notice.
-- **Lock toggle while ON:** pressing `Q` (VirtualInput key) released the lock
+- **Lock toggle while ON (version 51):** pressing `Q` (VirtualInput key) released the lock
   (`Locked = false`, camera `Custom`) and stopped the clicks (0 in 1.1 s); pressing `Q`
   again locked `DummyPlayer2` ("Locked: DummyPlayer2 - 16 studs", camera `Scriptable`) and
   sent the first click 0.031 s after the key press, the next 0.502 s later.
-- **Console:** no script errors (the three pre-existing
+- **Audit fix (version 52):** the audit found that a newly adopted target (Auto-switch or a
+  lobby re-target) kept the old click cooldown, so its first click could wait up to
+  0.5 s. `adoptTarget` now calls a new `resetAutoClickCadence()` helper (also used by
+  `stopLock`, the early exits in `updateAutoClick`, `startInjected`, and the `AutoClick`
+  attribute listener), and the executor cursor fallback tries `mouse1click` before
+  `mouse1press` + `mouse1release`. Controller 37,958 B (DJB2 3285587042), saved as place
+  version 52.
+- **Cadence check (version 52):** with `DummyPlayer` locked, clicking **Auto-click** `ON`
+  (UIS_DOWN 4114.381) sent the first click 14 ms later (UIS_UP 4114.395) and the next
+  0.517 s later (4114.912); status "Locked: DummyPlayer - 22 studs".
+- **Lobby re-target while auto-clicking (version 52):** with **Auto-switch** and
+  **Auto-click** ON and the lock on `DummyPlayer`, clicking the `DummyPlayer2` row at
+  4134.129 switched the lock ("Locked: DummyPlayer2 - 21 studs") and the first click came
+  15 ms after the row click (4134.161), the next 0.499 s later. In a second re-target back
+  to `DummyPlayer`, made 0.030 s after a click (previous click 4152.980, row press
+  4153.012), the first click came 0.016 s after the row release (4153.028) and the next
+  0.518 s later (4153.546), with no notice.
+- **Auto-switch while auto-clicking (version 52):** killing the locked `DummyPlayer` on the
+  server at 4198.359 moved the lock to `DummyPlayer2` (status "Locked: DummyPlayer2 -
+  21 studs", camera `Scriptable`, `AutoClick = true`) and the first click came 0.068 s
+  after the kill (4198.427; previous click 4198.330), then 0.518 s, 0.519 s, and 0.498 s
+  apart. Killing `DummyPlayer2` (the last target) at 4215.491 released the lock
+  (`Locked = false`, camera `Custom`, status "Ready. Press Q to lock on.") and stopped the
+  clicks (last click 4215.228; 0 clicks after the kill through the read 11 s later).
+- **Console (versions 51 and 52):** no script errors (the three pre-existing
   `ContentId: rbxassetid://203785492` lines and one Roblox Studio assistant MCP-tool
   notice about resetting the camera type after `execute_luau`).
-- **Sources:** the cloud-saved place (version 51) holds byte-identical Studio copies of
-  all seven staged sources (DJB2 hash match on Source: Config 3,926 B, Shared 5,660 B,
-  Camera 4,723 B, LiquidGlass 11,099 B, GuiBuilder 20,679 B, GuiClient 26,099 B,
-  Controller 37,881 B). All seven `src/*.luau` files and `loadstring.lua` compile with
-  `luau-compile`; the local mirror of the loader assembled a 115,724-byte, 3,309-line
-  bundle that compiled (not run in Play in this revision; `loadstring.lua`, Shared,
-  Camera, and LiquidGlass are unchanged).
-- **Screenshot reviewed:** a Studio Play view (place version 51) of the panel with the
+- **Sources (version 52):** the cloud-saved place (version 52) holds byte-identical
+  Studio copies of all seven staged sources (DJB2 hash match on Source: Config 3,926 B,
+  Shared 5,660 B, Camera 4,723 B, LiquidGlass 11,099 B, GuiBuilder 20,679 B, GuiClient
+  26,099 B, Controller 37,958 B / 3285587042). All seven `src/*.luau` files and
+  `loadstring.lua` compile with `luau-compile`; the local mirror of the loader assembled
+  a 115,802-byte, 3,311-line bundle that compiled (not run in Play in this revision;
+  `loadstring.lua`, Shared, Camera, and LiquidGlass are unchanged; the version 51
+  sessions ran with Controller 37,881 B, before the audit fix). The GitHub repo was
+  updated after the version 52 checks.
+- **Screenshot reviewed (version 51):** a Studio Play view (place version 51) of the panel with the
   **Auto-click** row `ON`, "Locked: DummyPlayer2 - 16 studs", the highlighted lobby row,
   the marker ring, and **RELEASE LOCK**.
-- **Not verified:** the executor-only click paths (`VirtualInputManager:SendMouseButtonEvent`
-  and `mouse1press`/`mouse1release`/`mouse1click`; Studio Play refuses them, so only the
+- **Not verified:** the executor-only click paths (`VirtualInputManager:SendMouseButtonEvent`,
+  `mouse1click`, and `mouse1press`/`mouse1release`; Studio Play refuses them, so only the
   `CreateVirtualInput` path ran live), the "Auto-click unavailable" notice, auto-click in a
   live game with a real second player and real game tools (the probe Tool was
   client-created), a non-colliding decorative part between the camera and the target
